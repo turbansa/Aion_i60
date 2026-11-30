@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>DoIP панель — Aion i60</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b24; --border:#2a3140; --text:#dbe2ee; --dim:#8b96a8;
+    --blue:#4d9fff; --green:#3ecf7a; --red:#ff5d5d; --yellow:#ffcc4d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--border);
+         display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0}
+  .badge{padding:3px 10px;border-radius:12px;font-size:12px;border:1px solid var(--border);color:var(--dim)}
+  .badge.on{color:#0e1116;background:var(--green);border-color:var(--green);font-weight:600}
+  .badge.off{color:var(--dim)}
+  .badge.warn{color:#0e1116;background:var(--yellow);border-color:var(--yellow);font-weight:600}
+  main{display:grid;grid-template-columns:340px 1fr;gap:12px;padding:12px;max-width:1400px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 10px}
+  button{background:#202836;color:var(--text);border:1px solid var(--border);border-radius:8px;
+         padding:8px 12px;font-size:13px;cursor:pointer;width:100%;text-align:left;margin-bottom:6px}
+  button:hover{border-color:var(--blue)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.danger{border-color:#5a2a2a}
+  button.danger:hover{border-color:var(--red)}
+  button.mini{width:auto;padding:4px 10px;margin:0 4px 4px 0}
+  input,select{background:#0e1116;color:var(--text);border:1px solid var(--border);border-radius:8px;
+               padding:7px 10px;font-size:13px;width:100%;margin-bottom:6px}
+  .row{display:flex;gap:6px}
+  .row>*{flex:1}
+  .hint{color:var(--dim);font-size:12px;margin:4px 0 8px}
+  #log{height:56vh;overflow-y:auto;background:#0a0d12;border:1px solid var(--border);border-radius:10px;
+       padding:10px;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+  .l-info{color:var(--dim)} .l-ok{color:var(--green)} .l-tx{color:var(--blue)}
+  .l-rx{color:var(--green)} .l-err{color:var(--red)} .l-safety{color:#0e1116;background:var(--red);
+       display:inline-block;padding:0 6px;border-radius:4px;font-weight:700} .l-warn{color:var(--yellow)}
+  .ts{color:#556072;margin-right:6px}
+  .scanchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{border:1px solid var(--border);border-radius:6px;padding:2px 8px;font:12px ui-monospace,monospace;color:var(--green)}
+</style>
+</head>
+<body>
+<header>
+  <h1>DoIP панель — Aion i60 (T51)</h1>
+  <span id="bConn" class="badge off">не подключено</span>
+  <span id="bAct" class="badge off">маршрутизация —</span>
+  <span id="bCool" class="badge off" style="display:none">cooldown</span>
+  <span id="bTarget" class="badge off">цель 0x07AB</span>
+  <span class="badge warn">МАШИНА НА «P»</span>
+</header>
+
+<main>
+  <div>
+    <div class="card">
+      <h2>1. Разведка (безопасно)</h2>
+      <button id="btnAnnounce">Слушать анонсы машины (UDP 13400)</button>
+      <div class="hint">Машина сама сообщает VIN, IP и адрес — проверка, что ENET-канал жив.</div>
+      <button id="btnScan">Сканировать подсеть 10.1.0.0/24 (~минута)</button>
+      <div class="hint">TCP-порты 22/5555/13400/8080/80/443/5060. Ищем открытые 5555 (ADB!) и 22 (SSH).</div>
+      <div class="scanchips" id="scanchips"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Сессия</h2>
+      <button id="btnConnect">Подключить + routing activation</button>
+      <button id="btnDisconnect" class="danger">Отключить</button>
+      <div class="row">
+        <button class="mini" data-preset="session3">Сессия 1003</button>
+        <button class="mini" data-preset="keepalive">3E 00</button>
+        <button class="mini" data-preset="sec1">Seed 2701</button>
+      </div>
+      <input id="key" placeholder="ключ для 2702 (hex, считать в i60.html)">
+      <button id="btnSec2">Отправить ключ (2702)</button>
+      <div class="hint">Порядок: 1003 → 2701 → ключ → 2702. Без этого рутины не примутся.</div>
+    </div>
+
+    <div class="card">
+      <h2>3. Бэкап DID (перед любыми записями!)</h2>
+      <div class="row">
+        <input id="did" value="0100" placeholder="DID (hex)">
+        <button class="mini" id="btnBackup">Прочитать (бэкап)</button>
+      </div>
+      <div class="hint">22 0100 и 22 0101 — первичные точки. Прочитанный DID получает «пропуск» на запись.</div>
+      <div id="backupList" class="hint"></div>
+    </div>
+
+    <div class="card">
+      <h2>4. Рутины (только белый список)</h2>
+      <div class="row">
+        <button class="mini" data-preset="adb_on">AE65 01 — ADB вкл</button>
+        <button class="mini" data-preset="adb_off">AE65 00 — ADB выкл</button>
+      </div>
+      <div class="row">
+        <button class="mini" data-preset="engmenu">2B00 — инженерка</button>
+        <button class="mini" data-preset="usbupdate">AEB1 — USB Update</button>
+      </div>
+      <div class="hint">Всё остальное заблокировано в ядре. ADB: перед «вкл» — понять сторожа (idsproxy), после теста — «выкл».</div>
+    </div>
+
+    <div class="card">
+      <h2>5. Свой UDS-запрос</h2>
+      <input id="raw" placeholder="hex, напр. 1902FF">
+      <button id="btnSend">Отправить</button>
+      <div class="hint">Проходит те же фильтры безопасности, что и кнопки.</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card" style="height:100%;display:flex;flex-direction:column">
+      <h2>Журнал обмена</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+var since = 0;
+var $ = function(id){ return document.getElementById(id); };
+
+function api(action, extra, cb){
+  fetch("/api", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify(Object.assign({action:action}, extra||{}))})
+    .then(function(r){return r.json()}).then(cb||function(){});
+}
+
+function renderState(st){
+  var bc=$("bConn"), ba=$("bAct");
+  bc.textContent = st.connected ? "подключено" : "не подключено";
+  bc.className = "badge " + (st.connected?"on":"off");
+  ba.textContent = "маршрутизация " + (st.activated ? "OK" : "—");
+  ba.className = "badge " + (st.activated?"on":"off");
+  var cool=$("bCool");
+  if (st.cooldown>0){ cool.style.display=""; cool.textContent="cooldown "+st.cooldown.toFixed(0)+" c"; cool.className="badge warn"; }
+  else cool.style.display="none";
+  $("bTarget").textContent = "цель " + st.target;
+  var chips=$("scanchips"); chips.innerHTML="";
+  (st.last_scan||[]).forEach(function(h){
+    var c=document.createElement("span"); c.className="chip"; c.textContent=h[0]+":"+h[1]; chips.appendChild(c);
+  });
+  $("backupList").textContent = st.backed_up.length ?
+    ("прочитано (можно писать): " + st.backed_up.join(", ")) : "пока ничего не прочитано";
+  $("btnScan").disabled = st.scanning;
+  $("btnAnnounce").disabled = st.announcing;
+}
+
+function addLog(it){
+  var d=document.createElement("div");
+  var s=document.createElement("span"); s.className="ts"; s.textContent=it.t;
+  var m=document.createElement("span"); m.className="l-"+it.k; m.textContent=it.m;
+  d.appendChild(s); d.appendChild(m); $("log").appendChild(d);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+function poll(){
+  fetch("/api/log?since="+since).then(function(r){return r.json()}).then(function(j){
+    j.items.forEach(addLog);
+    since = j.total;
+    renderState(j.state);
+  }).catch(function(){});
+  setTimeout(poll, 500);
+}
+
+$("btnAnnounce").onclick = function(){ api("announce", {seconds:8}); };
+$("btnScan").onclick = function(){ api("scan"); };
+$("btnConnect").onclick = function(){ api("connect"); };
+$("btnDisconnect").onclick = function(){ api("disconnect"); };
+$("btnSec2").onclick = function(){
+  var k=$("key").value.trim().replace(/\s+/g,"");
+  if(k) api("uds", {hex:"2702"+k, label:"ключ security"});
+};
+$("btnBackup").onclick = function(){ var d=$("did").value.trim(); if(d) api("backup", {did:d}); };
+$("btnSend").onclick = function(){
+  var h=$("raw").value.trim().replace(/\s+/g,""); if(h) api("uds", {hex:h});
+};
+document.querySelectorAll("[data-preset]").forEach(function(b){
+  b.onclick = function(){ api("preset", {preset:b.getAttribute("data-preset")}); };
+});
+
+poll();
+</script>
+</body>
+</html>
