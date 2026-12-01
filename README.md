@@ -9,6 +9,7 @@
 - **OBDReader.html** (рядом с i60.html): чтение ошибок по CAN — только read-only:
   DTC OBD (Mode 03/07/0A через 7DF), DTC OBD+ (UDS `19 02 FF` + `19 0A`),
   DTC Deep (`10 03` + `19 04` снапшоты / `19 06` расширенные данные по найденным DTC).
+  DID Scan (DIDs из прошивки: F190/0100/0101) + DID Scan+ (перебор станд. диапазона F180–F19F) — только чтение `22 xx`.
   Без 14/Clean и без security: чтению ошибок сид/ключ не нужны. Лог → `OBDReader_log_<дата>.txt`.
 - **Ветка `vibe/doip-tool-6485bd` (draft PR):** отдельный DoIP-инструмент (ENET-переходник) —
   `doip.py` / `doip_app.py` / `doip.html`.
