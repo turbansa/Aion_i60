@@ -43,7 +43,7 @@ button:disabled { opacity:0.4; }
  Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATM7F8).</small>
 </div>
 <script>
-const BUILD = "obdreader-3 · DTC read-only + DID Scan + 0x78-ожидание в очереди · без 14/Clean"
+const BUILD = "obdreader-4 · фильтры до ATTP6 + bounded drainIdle (анти-зависание) + INIT/ошибки в лог + локальное время"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -60,8 +60,10 @@ var T = { port:null, reader:null, writer:null, connected:false, buf:"", busy:fal
 async function serialReadLoop(){ var dec=new TextDecoder();
   try { while(T.connected){ var v=await T.reader.read(); if(v.done)break;
     T.buf += dec.decode(v.value); } } catch(e){} }
-async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
-  while(Date.now()<t){ await sleep(60); if(T.buf.length!==last){ last=T.buf.length; t=Date.now()+ms; } }
+/* bounded: у «ждать тишину N мс» с ресетом на каждом байте нет предела — на живой/шумной шине
+   (флуд до фильтров, эхо клона) это бесконечное зависание (подтверждено на машине). Жёсткий дедлайн 2 с. */
+async function drainIdle(ms,hardMs){ var t=Date.now()+ms, last=T.buf.length, dead=Date.now()+(hardMs||2000);
+  while(Date.now()<t && Date.now()<dead){ await sleep(60); if(T.buf.length!==last){ last=T.buf.length; t=Date.now()+ms; } }
   var out=T.buf; T.buf=""; return out; }
 var G = Promise.resolve();
 function command(txt,timeout){
@@ -83,6 +85,10 @@ function queued(fn){ var p=G.then(fn,fn); G=p.catch(function(){}); return p; } /
 function atOk(txt){ return /OK/.test(txt); }
 async function at(cmd,timeout){ var t=await command(cmd,timeout||2000); if(!atOk(t))
   throw new Error(cmd+": ожидался OK, получено '"+t.trim().replace(/\s+/g," ")+"'"); }
+/* шаг INIT с записью в окно лога (раньше ошибки коннекта уходили только в строку статуса) */
+async function atL(cmd,timeout){
+  try { await at(cmd,timeout); log("  "+cmd+" ok"); }
+  catch(e){ log("  "+cmd+" ← ОШИБКА: "+e.message,"err"); throw e; } }
 
 /* разбор ответов по ЭКУ: каждая строка = кадр CAN с заголовком (ATH1/ATS1);
    группы по заголовку, ISO-TP PCI срезается построчно (как в i60.html) */
@@ -300,6 +306,8 @@ async function didScanPlus(){
   log("имена DID предположительные — сверяем с фактическими значениями (это и есть разведка)","warn"); }
 
 /* ===== сохранение лога ===== */
+function localStamp(){ var d=new Date(),p=function(n){ return ("0"+n).slice(-2); };
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"-"+p(d.getHours())+"-"+p(d.getMinutes())+"-"+p(d.getSeconds()); } /* локальное время, не UTC */
 document.getElementById("bLog").onclick=function(){
   if(!SESS_LOG.length){ log("лог пуст — нечего сохранять","warn"); return; }
   var txt = "OBDReader · лог сеанса · "+new Date().toLocaleString()+"\n"
@@ -308,7 +316,7 @@ document.getElementById("bLog").onclick=function(){
   var blob = new Blob([txt],{type:"text/plain;charset=utf-8"});
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "OBDReader_log_"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".txt";
+  a.download = "OBDReader_log_"+localStamp()+".txt";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
@@ -323,6 +331,10 @@ async function disconnect(clear){
   if(clear){ setConn("нет соединения"); enableBtns(false); } }
 
 const INIT_PRE  = ["ATE0","ATL0","ATH1","ATS1","ATR1","ATM0"];
+/* фильтры ДО смены протокола (аналог ATCRA7AB в i60): окно между ATTP6 и поздними
+   ATCF7E8/ATM7F8 без фильтра на живой шине заваливает сериал → зависание (было на машине).
+   ELM327 хранит CAN-фильтры при смене протокола; повтор после ATTP6 — на случай прошивок, которые их сбрасывают. */
+const INIT_FILT = ["ATSH7DF","ATCF7E8","ATM7F8"];
 const INIT_POST = ["ATAT0","ATSTFF","ATSH7DF","ATCF7E8","ATM7F8","ATFCSH7DF","ATFCSD300000","ATFCSM1"];
 
 async function connect(){
@@ -343,15 +355,16 @@ async function connect(){
     }
     if(!found) throw new Error("адаптер не отвечает на ATI");
     log("бод: "+found);
-    for(var i=0;i<INIT_PRE.length;i++){ await at(INIT_PRE[i]); }
+    for(var i=0;i<INIT_PRE.length;i++){ await atL(INIT_PRE[i]); }
+    for(var f=0;f<INIT_FILT.length;f++){ await atL(INIT_FILT[f]); }   /* фильтры ДО ATTP6 */
     log("шину выбираю: HS-CAN 500k (ATTP6) · запросы 7DF · ответы 7E8–7EF","tx");
-    await at("ATPC");
-    await at("ATTP6");
-    for(var j=0;j<INIT_POST.length;j++){ await at(INIT_POST[j]); }
+    await atL("ATPC");
+    await atL("ATTP6");
+    for(var j=0;j<INIT_POST.length;j++){ await atL(INIT_POST[j]); }
     setConn("онлайн · "+found+" · HS-CAN · 7DF → 7E8–7EF (read-only)");
     enableBtns(true); log("○ "+BUILD,"ok");
     log("подключено. Кнопки: OBD → законод. режимы, OBD+ → UDS 19 в дефолтной сессии, Deep → расширенная сессия.","ok");
-  } catch(e){ setConn("ошибка: "+e.message); try{ await disconnect(false); }catch(_){}}
+  } catch(e){ log("ОШИБКА ПОДКЛЮЧЕНИЯ: "+e.message,"err"); setConn("ошибка: "+e.message); try{ await disconnect(false); }catch(_){}}
 }
 
 document.getElementById("bConn").onclick=function(){ if(!T.busy) connect(); };
