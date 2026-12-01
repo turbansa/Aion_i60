@@ -127,12 +127,14 @@ function log(msg, cls){ var d=document.createElement("div"); if(cls)d.className=
   SESS_LOG.push(line);
   document.getElementById("log").appendChild(d);
   document.getElementById("log").scrollTop=1e9; }
+function localStamp(){ var d=new Date(),p=function(n){ return ("0"+n).slice(-2); };
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"-"+p(d.getHours())+"-"+p(d.getMinutes())+"-"+p(d.getSeconds()); }
 function setConn(t){ document.getElementById("conn").textContent=t; }
 function sleep(ms){ return new Promise(function(r){setTimeout(r,ms);}); }
 
 /* ===== транспорт: Web Serial + ELM327 (как в tool.html) ===== */
 var T = { port:null, reader:null, writer:null, connected:false, buf:"", busy:false,
-          keepAlive:false, kaBusy:false };
+          keepAlive:false, kaBusy:false, pending:false };
 function bytesToText(b){ return new TextDecoder().decode(b); }
 async function serialReadLoop(){ var dec=new TextDecoder();
   try { while(T.connected){ var v=await T.reader.read(); if(v.done)break;
@@ -142,7 +144,7 @@ async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
   var out=T.buf; T.buf=""; return out; }
 /* BUILD-ID — печатается в лог при подключении, чтобы точно знать, какая версия
    кода открыта в браузере (Pages кэширует до 10 мин — смотри этот тег при сомнениях) */
-const BUILD = "build logsave-5 · keyGuard v2 + AEB1 7F13-фолбэк + 0x78-ожидание в очереди · лог → txt/connect_log.html";
+const BUILD = "build logsave-6 · AEB1: фолбэк+readback 31 03, pending-пауза, keepalive на паузе, локальное время в имени лога";
 /* шлюз — FIFO-очередь: команды (рутина, keepalive, кнопки) сериализуются вместо
    взаимных отказов «шлюз занят» (race 00:22:38: keepalive перехватил порт у рутины) */
 var G = Promise.resolve();
@@ -187,11 +189,14 @@ function decodeUds(txt){ var out="", lines=txt.split(/[\r\n]+/);
 async function uds(payload,expect){ var t=await command(payload.toUpperCase(),4000);
   var d=decodeUds(t);
   // NRC 0x78 (responsePending): HU ещё считает — дожидаемся финального ответа
-  for(var g=0; g<15 && (d==="" || (d.indexOf("7F")===0 && d.substr(4,2)==="78")); g++){
-    log("  … NRC 0x78 (в обработке), жду финальный ответ","tx");
-    await sleep(500);
-    t=await queued(function(){ return drainIdle(2500); });
+  T.pending=true; var said=false; // keepalive приостановлен, чтобы не съесть финальный ответ
+  for(var g=0; g<20 && (d==="" || (d.indexOf("7F")===0 && d.substr(4,2)==="78")); g++){
+    if(!said){ said=true; log("  ⏳ ЭКУ ответил «в обработке» (NRC 0x78) — рутина работает, жду финал (до ~30 с, keepalive на паузе)","tx"); }
+    if(!T.connected){ log("  ✋ соединение потеряно во время обработки","warn"); break; }
+    await sleep(1200);
+    t=await queued(function(){ return drainIdle(300); });
     var m=decodeUds(t); if(m) d=m; }
+  T.pending=false;
   log("  -> "+(d||"(пусто)"), d.indexOf("7F")===0 ? "err" : "ok");
   if(d.indexOf("7F")===0){ var nr=d.slice(4,6); var nm=NRC[nr]?" = "+NRC[nr]:"";
     throw new Error(payload+": отказ 7F "+nr+nm); }
@@ -252,7 +257,7 @@ async function disconnect(ui){ T.connected=false; T.keepAlive=false;
 /* ===== keepalive 3E00 (держит сессию, защищает от S3-таймаута) ===== */
 function startKeepAlive(){ if(T.keepAlive) return; T.keepAlive=true;
   (async function(){ while(T.keepAlive && T.connected){
-    if(!T.busy && !T.kaBusy){ T.kaBusy=true;
+    if(!T.busy && !T.kaBusy && !T.pending){ T.kaBusy=true;
       try{ await command("3E00",1200); log("  [keep] 3E00 → 7E00","ok"); }catch(e){ log("[keep] "+e.message,"err"); }
       T.kaBusy=false; }
     await sleep(2000); } })(); }
@@ -295,20 +300,29 @@ async function usbUpdateRoutine(){
      rcode: 00 = заказ принят, 01 = ошибка (причина уточняется опросом 31 03 AE B1).
      Результат запроса: AEB1 03 (561001374), прогресс установки: AEB2 01 (561001375). */
   log("=== цепочка USB_Update → 31 01 AE B1 01 ");
+  log("⚠️ Рутина может думать до 60–90 секунд — не закрывай сессию и не жми другие кнопки до итога.","warn");
   log("[1/5] 10 03 — расширенная сессия");
   var r=await uds("1003","5003");
   await securityAccess();
   startKeepAlive();
   log("[4/5] 3E 00 — поддержание связи (keepalive)");
   log("[5/5] 31 01 AE B1 01 — заказ USB-обновления","tx");
-  try{ r=await uds("3101AEB101","7101AEB1"); }
+  var rc=null, dc=null;
+  try{ r=await uds("3101AEB101","7101AEB1"); rc=r.slice(8,10); } // 71 01 AE B1 <resultCode>
   catch(e){
-    if(/отказ 7F 13\b/.test(e.message||String(e))){
-      log("  7F 13 — ЭКУ не принял длину запроса; ОДИН фолбэк: 31 01 AE B1 (без опции)","warn");
-      r=await uds("3101AEB1","7101AEB1");
+    var em=e.message||String(e);
+    if(/отказ 7F 13\b/.test(em)){
+      log("  7F 13 — формат с опцией не принят; ОДИН фолбэк: 31 01 AE B1 (без опции)","warn");
+      try{ r=await uds("3101AEB1","7101AEB1"); rc=r.slice(8,10); }
+      catch(e2){
+        log("⏳ финал от рутины не пришёл ("+(e2.message||e2)+") — забираю результат через 31 03 AE B1","warn");
+        var q=await uds("3103AEB1","7103AEB1"); dc=q.slice(10,12); rc="01";
+      }
+    } else if(/7F 78|получен \(пусто\)/.test(em)){
+      log("⏳ финал не пришёл ("+em+") — забираю результат через 31 03 AE B1","warn");
+      var q=await uds("3103AEB1","7103AEB1"); dc=q.slice(10,12); rc="01";
     } else throw e;
   }
-  var rc=r.slice(8,10); // 71 01 AE B1 <resultCode>
   if(rc===""||rc==="00"){
     KEY_SENT=false; // цепочка прошла целиком — защита снята
     log("$$$ УСПЕХ: "+r+" — заказ принят; на экране ГУ должно открыться окно обновления (UpdateActivity)","ok");
@@ -317,21 +331,18 @@ async function usbUpdateRoutine(){
        в немедленном ответе resultCode ТОЛЬКО 00 (успех) или 01 (любая ошибка);
        детальная причина пишется в результат рутины AEB1 03:
        1 = нет USB-флешки, 2 = productName пуст / файл USB_GAC_* не найден, 3 = список пакетов пуст. */
-    if(rc==="01"){
-      log("!!! АПДЕЙТЕР НЕ ЗАПУСТИЛСЯ: resultCode=01 — заказ отклонён, уточняю причину опросом…","err");
+    if(dc===null){
+      log("!!! АПДЕЙТЕР НЕ ЗАПУСТИЛСЯ: resultCode="+rc+" — уточняю причину через 31 03 AE B1…","err");
+      try{ var q=await uds("3103AEB1","7103AEB1"); dc=q.slice(10,12); }
+      catch(e){ log("  → readback не прошёл: "+(e.message||e)+" — обычно просто нет флешки/пакета","err"); }
     } else {
-      log("!!! АПДЕЙТЕР НЕ ЗАПУСТИЛСЯ: resultCode="+rc+" — нестандартный код, пришли лог","err");
+      log("!!! АПДЕЙТЕР НЕ ЗАПУСТИЛСЯ — результат получен через readback 31 03","err");
     }
-    try{
-      log("  → 31 03 AE B1 — опрос результата (уточнение причины)","tx");
-      var q=await uds("3103AEB1","7103AEB1");
-      var dc=q.slice(10,12); // 71 03 AE B1 <детальный код>
+    if(dc!==null){
       var dm={"01":"нет USB-флешки в ГУ",
               "02":"productName пуст либо каталог/файл USB_GAC_* не найден",
-              "03":"список сервисных пакетов на флешке пуст"}[dc]||("детальный код "+(dc||"(пуст)")+" — пришли лог");
-      log("  → причина (AEB1 03): "+dm,"err");
-    }catch(e){
-      log("  → опрос результата не прошёл: "+e+" — причина: обычно просто нет флешки/пакета","err");
+              "03":"список сервисных пакетов на флешке пуст"}[dc]||("детальный код "+dc+" — пришли лог");
+      log("  → причина: "+dm,"err");
     }
     log("    → вставь в ГУ USB-флешку с пакетом обновления (каталог USB_GAC_<имя>, подпись GAC) и нажми кнопку снова","ok");
   }
@@ -415,7 +426,7 @@ async function saveSessionLog(){
     if(e && e.fallback){
       var blob = new Blob(["<!DOCTYPE html><html><head><meta charset=utf-8><title>connect_log</title></head><body>\n"+block+"</body></html>"],{type:"text/html"});
       var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
-      a.download="connect_log_"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".html";
+      a.download="connect_log_"+localStamp()+".html";
       a.click();
       log("браузер не умеет дописывать в файл — лог сессии скачан отдельным файлом","warn");
     } else if(e && e.name!=="AbortError"){
@@ -438,7 +449,7 @@ document.getElementById("bLog").onclick=function(){
   var blob = new Blob([txt],{type:"text/plain;charset=utf-8"});
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "connect_log_"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".txt";
+  a.download = "connect_log_"+localStamp()+".txt";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok");
