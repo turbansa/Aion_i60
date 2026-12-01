@@ -139,12 +139,14 @@ function bytesToText(b){ return new TextDecoder().decode(b); }
 async function serialReadLoop(){ var dec=new TextDecoder();
   try { while(T.connected){ var v=await T.reader.read(); if(v.done)break;
     T.buf += dec.decode(v.value); } } catch(e){} }
-async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
-  while(Date.now()<t){ await sleep(60); if(T.buf.length!==last){ last=T.buf.length; t=Date.now()+ms; } }
+/* bounded: жёсткий дедлайн 2 с — «ждать тишину» с ресетом на каждом байте на шумной шине бесконечно
+   (спасает ATCRA7AB, но дедлайн нужен как страховка) */
+async function drainIdle(ms,hardMs){ var t=Date.now()+ms, last=T.buf.length, dead=Date.now()+(hardMs||2000);
+  while(Date.now()<t && Date.now()<dead){ await sleep(60); if(T.buf.length!==last){ last=T.buf.length; t=Date.now()+ms; } }
   var out=T.buf; T.buf=""; return out; }
 /* BUILD-ID — печатается в лог при подключении, чтобы точно знать, какая версия
    кода открыта в браузере (Pages кэширует до 10 мин — смотри этот тег при сомнениях) */
-const BUILD = "build logsave-6 · AEB1: фолбэк+readback 31 03, pending-пауза, keepalive на паузе, локальное время в имени лога";
+const BUILD = "build logsave-7 · bounded drainIdle (дедлайн 2 с) — страховка от бесконечного ожидания тишины";
 /* шлюз — FIFO-очередь: команды (рутина, keepalive, кнопки) сериализуются вместо
    взаимных отказов «шлюз занят» (race 00:22:38: keepalive перехватил порт у рутины) */
 var G = Promise.resolve();
