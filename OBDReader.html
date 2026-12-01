@@ -31,6 +31,7 @@ button:disabled { opacity:0.4; }
 </div>
 <div class="row">
   <button id="bDtc3" class="danger" disabled>DTC Deep (1003&nbsp;+&nbsp;19&nbsp;04/19&nbsp;06)</button>
+  <button id="bMod9" class="danger" disabled>Mode 09 (VIN / Cal&nbsp;ID / CVN)</button>
 </div>
 <div class="row">
   <button id="bDid1" class="danger" disabled>DID Scan (из прошивки)</button>
@@ -44,7 +45,7 @@ button:disabled { opacity:0.4; }
  Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATCM7F8).</small>
 </div>
 <script>
-const BUILD = "obdreader-6 · DID Full: адресно по одному ЭКУ (полные строки, ATFCSH+ATCRA) · теги поздних хвостов"
+const BUILD = "obdreader-6b · DID Full (адресно по ЭКУ) + Mode 09 (VIN/CalID/CVN) + теги поздних хвостов"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -309,6 +310,22 @@ async function didScanPlus(){
   log("$$$ DID Scan+ завершён: ответили "+found.length+"/32"+(found.length?": "+found.join(", "):""),"ok");
   log("имена DID предположительные — сверяем с фактическими значениями (это и есть разведка)","warn"); }
 
+/* ===== Mode 09: VIN / Calibration ID / CVN (легислативные, read-only) =====
+   Это поля Car Scanner «Идентификатор калибровки» и «Номера проверки калибровки» */
+async function mode09(){
+  log("=== Mode 09: 02=VIN · 04=Calibration ID · 06=CVN (только чтение)","tx");
+  for(var m=0;m<3;m++){
+    var sid=["02","04","06"][m], name=["VIN","Calibration ID","CVN"][m];
+    log("--- 09 "+sid+" — "+name,"tx");
+    var g=await udsAll("09"+sid,4000,false,"50"+sid);
+    var hit=false;
+    for(var h in g){ if(h==="__info") continue; var d=g[h];
+      if(d.substr(0,4)!=="50"+sid) continue; hit=true;
+      log("  ["+h+"] "+d+" · ASCII: "+hexToAscii(d),"ok"); }
+    if(!hit) log("  — ответов с данными нет","warn");
+  }
+  log("$$$ Mode 09 завершён (ничего не писалось)","ok"); }
+
 /* ===== DID Full: адресация по одному ЭКУ — полные (неусечённые) строки =====
    При функциональном опросе на мультифрейм-запросы отвечают несколько ЭКУ сразу —
    их consecutive-кадры сталкиваются и хвосты терялись (лог 01:02: VIN = «HAC» вместо 17 байт).
@@ -371,7 +388,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3","bDid1","bDid2","bDid3"])
+function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3","bMod9","bDid1","bDid2","bDid3"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -421,6 +438,7 @@ document.getElementById("bConn").onclick=function(){ if(!T.busy) connect(); };
 document.getElementById("bDtc1").onclick=function(){ if(!T.busy) dtcObd().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDtc2").onclick=function(){ if(!T.busy) dtcUds().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDtc3").onclick=function(){ if(!T.busy) dtcDeep().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+document.getElementById("bMod9").onclick=function(){ if(!T.busy) mode09().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid1").onclick=function(){ if(!T.busy) didScan().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid2").onclick=function(){ if(!T.busy) didScanPlus().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid3").onclick=function(){ if(!T.busy) didScanFull().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
