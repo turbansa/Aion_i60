@@ -43,7 +43,7 @@ button:disabled { opacity:0.4; }
  Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATM7F8).</small>
 </div>
 <script>
-const BUILD = "obdreader-2 · DTC read-only + DID Scan (прошивка) + DID Scan+ (F180–F19F) · без 14/Clean";
+const BUILD = "obdreader-3 · DTC read-only + DID Scan + 0x78-ожидание в очереди · без 14/Clean"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -78,6 +78,8 @@ function command(txt,timeout){
     } finally { T.busy=false; }
   };
   var p = G.then(run,run); G = p.catch(function(){}); return p; }
+function queued(fn){ var p=G.then(fn,fn); G=p.catch(function(){}); return p; } /* ожидание 0x78 — в общей очереди, чтобы не красть байты у параллельных цепочек */
+
 function atOk(txt){ return /OK/.test(txt); }
 async function at(cmd,timeout){ var t=await command(cmd,timeout||2000); if(!atOk(t))
   throw new Error(cmd+": ожидался OK, получено '"+t.trim().replace(/\s+/g," ")+"'"); }
@@ -123,7 +125,7 @@ async function udsAll(payload,timeout,quiet){
     if(!pend) break;
     if(!quiet) log("  … NRC 0x78 (в обработке), жду финальный ответ","tx");
     await sleep(500); guard++;
-    t=await drainIdle(2500);
+    t=await queued(function(){ return drainIdle(2500); });
     var m=decodeFrames(t);
     for(var h2 in m){ if(h2!=="__info" && m[h2]) g[h2]=m[h2]; }
     if(m["__info"] && !Object.keys(m).some(function(x){return x!=="__info";}) && guard>3) break;
