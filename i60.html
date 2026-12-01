@@ -89,13 +89,16 @@ function seed2key(seedHex){ var s=seedHex.replace(/[^0-9a-fA-F]/g,"").toUpperCas
          ct[14]^ct[1], ct[15]^ct[0]];
   return k.map(function(b){return ("0"+b.toString(16)).slice(-2);}).join("").toUpperCase(); }
 
-/* ===== SecurityAccess: 27 01/27 02 — zero-seed + keyGuard (идея из ksergey/bz3x) =====
+/* ===== SecurityAccess: 27 01/27 02 — zero-seed + keyGuard v2 (per-seed) =====
    zero-seed: 27 01 вернул 00000000 → доступ уже открыт, ключ НЕ отправляем.
-   keyGuard: ключ 27 02 отправляется ОДИН раз за соединение адаптера. Если цепочка упала
-   ПОСЛЕ отправки ключа — повторный прогон блокируется: повтор ключа = попытка №2,
-   после неверных попыток ГУ отвечает 7F 36/37 (cooldown 2–3 мин). Флаг сбрасывается
-   успешной цепочкой или переподключением адаптера (осознанный повтор). */
-var KEY_SENT = false;
+   keyGuard v2: защита привязана к SEED, а не к соединению адаптера. Опасен только
+   слепой повтор 27 02 для ТОГО ЖЕ seed (выглядит как неверный ключ → попытка №2 →
+   7F 36/37 cooldown). Новый seed из свежего 27 01 = новая легитимная
+   аутентификация (на машине seed каждый раз разный, 27 02 с верным ключом
+   отвечает 67 02; счётчик 36/37 растёт только от НЕВЕРНЫХ ключей) — повторять
+   безопасно. Сброс: connect(), нулевой seed, успешная цепочка.   Факап 01.12: v1 блокировал 2-ю и 3-ю цепочки после упавшей 1-й — исправлено. */
+var KEY_SENT = false;   // ключ для seed LAST_SEED уже отправлялся
+var LAST_SEED = "";     // seed, на который ключ уже уходил
 async function securityAccess(){
   log("[2/5] 27 01 — seed");
   var r=await uds("2701","6701");
@@ -103,12 +106,13 @@ async function securityAccess(){
   log("  seed = "+hex);
   if(/^0+$/.test(hex)){
     log("  seed нулевой — доступ уже открыт, ключ не нужен","ok");
-    KEY_SENT=false;
+    KEY_SENT=false; LAST_SEED="";
     return;
   }
-  if(KEY_SENT){
-    throw new Error("ключ 27 02 уже передавался в этом соединении — повтор запрещён (прошлый прогон упал после ключа; повторный ключ = попытка №2 → риск 7F 36/37 cooldown). Переподключи адаптер для осознанного повтора или выкл зажигание на 2–3 мин.");
+  if(KEY_SENT && hex===LAST_SEED){
+    throw new Error("ключ 27 02 для ЭТОГО seed уже отправлялся — слепой повтор = попытка №2 → риск 7F 36/37 cooldown. Переподключи адаптер или выкл зажигание на 2–3 мин. (новый seed от свежего 27 01 блокировки НЕ даёт)");
   }
+  if(hex!==LAST_SEED){ KEY_SENT=false; LAST_SEED=hex; } // новый seed — новая легитимная аутентификация
   var key=seed2key(hex);
   log("[3/5] 27 02 — ключ "+key);
   KEY_SENT=true;
@@ -138,7 +142,7 @@ async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
   var out=T.buf; T.buf=""; return out; }
 /* BUILD-ID — печатается в лог при подключении, чтобы точно знать, какая версия
    кода открыта в браузере (Pages кэширует до 10 мин — смотри этот тег при сомнениях) */
-const BUILD = "build logsave-3 · zero-seed + keyGuard (27 02 один раз) · лог → txt/connect_log.html";
+const BUILD = "build logsave-4 · keyGuard v2 (per-seed) + AEB1 7F13-фолбэк · лог → txt/connect_log.html";
 /* шлюз — FIFO-очередь: команды (рутина, keepalive, кнопки) сериализуются вместо
    взаимных отказов «шлюз занят» (race 00:22:38: keepalive перехватил порт у рутины) */
 var G = Promise.resolve();
@@ -229,7 +233,7 @@ async function connect(){
     await at("ATTP6");
     for(var j=0;j<INIT_POST.length;j++){ await at(INIT_POST[j]); }
     setConn("онлайн · "+found+" · HS-CAN → 72B/7AB");
-    KEY_SENT=false; // новое соединение адаптера — осознанный повтор ключа снова возможен
+    KEY_SENT=false; LAST_SEED=""; // новое соединение адаптера — осознанный повтор ключа снова возможен
     enableBtns(true); log("○ "+BUILD,"ok");
     log("подключено. Жми кнопку — цепочка 1003→2701→2702→3E→рутина пройдёт сама.","ok");
   } catch(e){ setConn("ошибка: "+e.message); try{ await disconnect(false); }catch(_){}}
@@ -295,7 +299,13 @@ async function usbUpdateRoutine(){
   startKeepAlive();
   log("[4/5] 3E 00 — поддержание связи (keepalive)");
   log("[5/5] 31 01 AE B1 01 — заказ USB-обновления","tx");
-  r=await uds("3101AEB101","7101AEB1");
+  try{ r=await uds("3101AEB101","7101AEB1"); }
+  catch(e){
+    if(/отказ 7F 13\b/.test(e.message||String(e))){
+      log("  7F 13 — ЭКУ не принял длину запроса; ОДИН фолбэк: 31 01 AE B1 (без опции)","warn");
+      r=await uds("3101AEB1","7101AEB1");
+    } else throw e;
+  }
   var rc=r.slice(8,10); // 71 01 AE B1 <resultCode>
   if(rc===""||rc==="00"){
     KEY_SENT=false; // цепочка прошла целиком — защита снята
