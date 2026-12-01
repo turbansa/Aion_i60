@@ -1,8 +1,8 @@
-name: Deploy i60_adb.html to GitHub Pages
+name: Deploy i60.html to GitHub Pages
 
 on:
   push:
-    branches: [vibe/i60-adb-tool-6485bd]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
