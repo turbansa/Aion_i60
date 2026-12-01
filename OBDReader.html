@@ -35,6 +35,7 @@ button:disabled { opacity:0.4; }
 <div class="row">
   <button id="bDid1" class="danger" disabled>DID Scan (из прошивки)</button>
   <button id="bDid2" class="danger" disabled>DID Scan+ (F180–F19F)</button>
+  <button id="bDid3" class="danger" disabled>DID Full (по одному ЭКУ, полные строки)</button>
 </div>
 <div id="log"></div>
 <div class="row">
@@ -43,7 +44,7 @@ button:disabled { opacity:0.4; }
  Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATCM7F8).</small>
 </div>
 <script>
-const BUILD = "obdreader-5 · фикс ATM7F8→ATCM7F8 (маска ELM) · фильтры до ATTP6 + bounded drainIdle + INIT/ошибки в лог"
+const BUILD = "obdreader-6 · DID Full: адресно по одному ЭКУ (полные строки, ATFCSH+ATCRA) · теги поздних хвостов"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -121,7 +122,9 @@ const NRC = {"10":"generalReject","11":"serviceNotSupported","12":"subFunctionNo
 
 /* UDS-запрос функционально, ответ = {заголовок ЭКУ: payload}; NRC 0x78 — догоняем;
    opts.quiet — не печатать по-ЭКУ (для перебора DID), отказы 7F молча удаляются */
-async function udsAll(payload,timeout,quiet){
+/* expect — ожидаемый префикс ответа (напр. "62F190"): ответы с другим SID — это поздние хвосты
+   предыдущих запросов (очередь их не теряет, но атрибутировать надо честно) */
+async function udsAll(payload,timeout,quiet,expect){
   var t=await command(payload.toUpperCase(),timeout||4000);
   var g=decodeFrames(t);
   var pend=true, guard=0;
@@ -141,6 +144,7 @@ async function udsAll(payload,timeout,quiet){
     var d3=g[h3];
     if(d3.indexOf("7F")===0){ var nr=d3.substr(4,2);
       if(!quiet) log("  ["+h3+"] отказ 7F "+nr+(NRC[nr]?" = "+NRC[nr]:""),"err"); delete g[h3]; }
+    else if(!quiet && expect && d3.indexOf(expect)!==0) log("  ["+h3+"] хвост прошлого запроса? "+d3,"warn");
     else if(!quiet) log("  ["+h3+"] "+d3,"ok");
   }
   return g; }
@@ -278,7 +282,7 @@ async function didScan(){
   for(var i=0;i<FIRMWARE_DIDS.length;i++){
     var did=FIRMWARE_DIDS[i][0], name=FIRMWARE_DIDS[i][1];
     log("=== 22 "+did+" — "+name,"tx");
-    var g=await udsAll("22"+did,3000,false);
+    var g=await udsAll("22"+did,3000,false,"62"+did);
     var hit=false;
     for(var h in g){ if(h==="__info") continue; var d=g[h];
       if(d.substr(0,2)!=="62") continue; hit=true;
@@ -295,7 +299,7 @@ async function didScanPlus(){
     var did=hx(n>>8)+hx(n&0xFF);
     var g=await udsAll("22"+did,2500,true); // тихий режим — лог только попаданий
     var names=[];
-    for(var h in g){ if(h!=="__info" && g[h].substr(0,2)==="62") names.push(h); }
+    for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did) names.push(h); } /* строго свой DID — хвосты чужих 62-ответов не считаем */
     if(names.length){ found.push(did);
       for(var i=0;i<names.length;i++){
         var val=g[names[i]].substr(6);
@@ -304,6 +308,51 @@ async function didScanPlus(){
   }
   log("$$$ DID Scan+ завершён: ответили "+found.length+"/32"+(found.length?": "+found.join(", "):""),"ok");
   log("имена DID предположительные — сверяем с фактическими значениями (это и есть разведка)","warn"); }
+
+/* ===== DID Full: адресация по одному ЭКУ — полные (неусечённые) строки =====
+   При функциональном опросе на мультифрейм-запросы отвечают несколько ЭКУ сразу —
+   их consecutive-кадры сталкиваются и хвосты терялись (лог 01:02: VIN = «HAC» вместо 17 байт).
+   Адресно отвечает один ЭКУ. ВАЖНО: переключаем не только ATSH, но и ATFCSH (заголовок
+   flow-control) — ЭКУ ждёт FC от адреса отправителя запроса, иначе CF снова оборвутся.
+   Карта 7EA/7EB/7EC/7EE подтверждена прогоном 01:02 (F180/F187/F197 и др.). */
+var FUNC_ECUS=[
+  ["7EA","BMS/BCU · GPULSE · part 2520105CVN20"],
+  ["7EB","VCU · UAES · part 1110003ARD · в Car Scanner = «ECM-EngineControl»"],
+  ["7EC","DCU / HV Drive · part 1510046CVN24"],
+  ["7EE","IPS / EVT · part 2730003CVN02"]];
+async function didScanFull(){
+  log("=== DID Full: адресно по одному ЭКУ · F180–F19F + EOL 0100/0101, полные строки","tx");
+  log("⚠️ Длинный прогон: 4 ЭКУ × ~34 запроса (до ~10–15 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
+  var report={}, total=0;
+  for(var e=0;e<FUNC_ECUS.length;e++){
+    var hdr=FUNC_ECUS[e][0], who=FUNC_ECUS[e][1], mine=[];
+    log("--- "+hdr+" · "+who,"tx");
+    try{
+      await at("ATSH"+hdr,2000);       /* запросы — адресно */
+      await at("ATFCSH"+hdr,2000);     /* FC — от того же адреса, иначе мультифрейм обрывается */
+      await at("ATCRA"+hdr,2000);      /* принимаем только этого ЭКУ */
+      for(var n=0xF180;n<=0xF19F;n++){
+        var did=hx(n>>8)+hx(n&0xFF);
+        var g=await udsAll("22"+did,2500,true);
+        for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did){
+          mine.push(did); total++;
+          var val=g[h].substr(6);
+          log("  22 "+did+" — "+didName(did)+" → "+val+" · ASCII: "+hexToAscii(val),"ok"); } }
+      }
+      for(var b=0;b<2;b++){ var did2=["0100","0101"][b]; /* EOL-блоки, чтение безопасно */
+        var g2=await udsAll("22"+did2,2500,true);
+        for(var h2 in g2){ if(h2!=="__info" && g2[h2].substr(0,6)==="62"+did2){
+          mine.push(did2); total++;
+          var v2=g2[h2].substr(6);
+          log("  22 "+did2+" — EOL-блок → "+v2+" · ASCII: "+hexToAscii(v2),"ok"); } } }
+      report[hdr]=mine;
+      log("--- "+hdr+": ответил по "+mine.length+" DID","ok");
+    } catch(err){ log("  "+hdr+": ошибка — "+err.message+"; перехожу к следующему ЭКУ","err"); }
+    try{ await at("ATCRA",2000); }catch(_){}   /* снять адресный фильтр (ATCRA без аргумента) */
+  }
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); }catch(_){}  /* вернуть функциональный режим */
+  log("$$$ DID Full завершён: всего "+total+" полных ответов. Ничего не писалось.","ok");
+  log("Эти значения — эталон для README: полные boot-ID, part-номера, даты F199, блоки F184.","ok"); }
 
 /* ===== сохранение лога ===== */
 function localStamp(){ var d=new Date(),p=function(n){ return ("0"+n).slice(-2); };
@@ -322,7 +371,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3","bDid1","bDid2"])
+function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3","bDid1","bDid2","bDid3"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -374,6 +423,7 @@ document.getElementById("bDtc2").onclick=function(){ if(!T.busy) dtcUds().catch(
 document.getElementById("bDtc3").onclick=function(){ if(!T.busy) dtcDeep().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid1").onclick=function(){ if(!T.busy) didScan().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid2").onclick=function(){ if(!T.busy) didScanPlus().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+document.getElementById("bDid3").onclick=function(){ if(!T.busy) didScanFull().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 </script>
 </body>
 </html>
