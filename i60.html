@@ -89,6 +89,32 @@ function seed2key(seedHex){ var s=seedHex.replace(/[^0-9a-fA-F]/g,"").toUpperCas
          ct[14]^ct[1], ct[15]^ct[0]];
   return k.map(function(b){return ("0"+b.toString(16)).slice(-2);}).join("").toUpperCase(); }
 
+/* ===== SecurityAccess: 27 01/27 02 — zero-seed + keyGuard (идея из ksergey/bz3x) =====
+   zero-seed: 27 01 вернул 00000000 → доступ уже открыт, ключ НЕ отправляем.
+   keyGuard: ключ 27 02 отправляется ОДИН раз за соединение адаптера. Если цепочка упала
+   ПОСЛЕ отправки ключа — повторный прогон блокируется: повтор ключа = попытка №2,
+   после неверных попыток ГУ отвечает 7F 36/37 (cooldown 2–3 мин). Флаг сбрасывается
+   успешной цепочкой или переподключением адаптера (осознанный повтор). */
+var KEY_SENT = false;
+async function securityAccess(){
+  log("[2/5] 27 01 — seed");
+  var r=await uds("2701","6701");
+  var hex=r.slice(4,12);
+  log("  seed = "+hex);
+  if(/^0+$/.test(hex)){
+    log("  seed нулевой — доступ уже открыт, ключ не нужен","ok");
+    KEY_SENT=false;
+    return;
+  }
+  if(KEY_SENT){
+    throw new Error("ключ 27 02 уже передавался в этом соединении — повтор запрещён (прошлый прогон упал после ключа; повторный ключ = попытка №2 → риск 7F 36/37 cooldown). Переподключи адаптер для осознанного повтора или выкл зажигание на 2–3 мин.");
+  }
+  var key=seed2key(hex);
+  log("[3/5] 27 02 — ключ "+key);
+  KEY_SENT=true;
+  await uds("2702"+key,"6702");
+}
+
 /* ===== лог ===== */
 var SESS_LOG = [];  // весь лог текущей сессии — для сохранения в connect_log.html
 function log(msg, cls){ var d=document.createElement("div"); if(cls)d.className=cls;
@@ -112,7 +138,7 @@ async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
   var out=T.buf; T.buf=""; return out; }
 /* BUILD-ID — печатается в лог при подключении, чтобы точно знать, какая версия
    кода открыта в браузере (Pages кэширует до 10 мин — смотри этот тег при сомнениях) */
-const BUILD = "build logsave-2 · лог сессии → txt/connect_log.html · сетка 4×2";
+const BUILD = "build logsave-3 · zero-seed + keyGuard (27 02 один раз) · лог → txt/connect_log.html";
 /* шлюз — FIFO-очередь: команды (рутина, keepalive, кнопки) сериализуются вместо
    взаимных отказов «шлюз занят» (race 00:22:38: keepalive перехватил порт у рутины) */
 var G = Promise.resolve();
@@ -203,6 +229,7 @@ async function connect(){
     await at("ATTP6");
     for(var j=0;j<INIT_POST.length;j++){ await at(INIT_POST[j]); }
     setConn("онлайн · "+found+" · HS-CAN → 72B/7AB");
+    KEY_SENT=false; // новое соединение адаптера — осознанный повтор ключа снова возможен
     enableBtns(true); log("○ "+BUILD,"ok");
     log("подключено. Жми кнопку — цепочка 1003→2701→2702→3E→рутина пройдёт сама.","ok");
   } catch(e){ setConn("ошибка: "+e.message); try{ await disconnect(false); }catch(_){}}
@@ -232,17 +259,12 @@ async function adbRoutine(sub){
   log("=== цепочка ADB → property_set(\"scos.adb.usb1\", \""+(+sub)+"\") ");
   log("[1/5] 10 03 — расширенная сессия");
   var r=await uds("1003","5003");
-  log("[2/5] 27 01 — seed");
-  r=await uds("2701","6701");
-  var hex=r.slice(4,12);
-  log("  seed = "+hex);
-  var key=seed2key(hex);
-  log("[3/5] 27 02 — ключ "+key);
-  await uds("2702"+key,"6702");
+  await securityAccess();
   startKeepAlive();
   log("[4/5] 3E 00 — поддержание связи (keepalive)");
   log("[5/5] 31 01 AE 65 "+sub+" — рутина ADB","tx");
   r=await uds("3101AE65"+sub,"7101AE65");
+  KEY_SENT=false; // цепочка прошла целиком — защита снята
   log("$$$ УСПЕХ: 71 01 AE 65 00 — scos.adb.usb1=\""+(+sub)+"\" записан. Ноут: dmesg ждёт 18d1:4ee7 / nc 10.1.0.79 5555","ok");
 }
 async function menuRoutine(){
@@ -251,17 +273,12 @@ async function menuRoutine(){
   log("=== цепочка Инженерное меню → 31 01 2B 00 ");
   log("[1/5] 10 03 — расширенная сессия");
   var r=await uds("1003","5003");
-  log("[2/5] 27 01 — seed");
-  r=await uds("2701","6701");
-  var hex=r.slice(4,12);
-  log("  seed = "+hex);
-  var key=seed2key(hex);
-  log("[3/5] 27 02 — ключ "+key);
-  await uds("2702"+key,"6702");
+  await securityAccess();
   startKeepAlive();
   log("[4/5] 3E 00 — поддержание связи (keepalive)");
   log("[5/5] 31 01 2B 00 — рутина инженерного меню","tx");
   r=await uds("31012B00","71012B");
+  KEY_SENT=false; // цепочка прошла целиком — защита снята
   log("$$$ УСПЕХ: "+r+" — меню должно открыться на экране ГУ (Syncore KitchenSink)","ok");
 }
 async function usbUpdateRoutine(){
@@ -274,19 +291,14 @@ async function usbUpdateRoutine(){
   log("=== цепочка USB_Update → 31 01 AE B1 01 ");
   log("[1/5] 10 03 — расширенная сессия");
   var r=await uds("1003","5003");
-  log("[2/5] 27 01 — seed");
-  r=await uds("2701","6701");
-  var hex=r.slice(4,12);
-  log("  seed = "+hex);
-  var key=seed2key(hex);
-  log("[3/5] 27 02 — ключ "+key);
-  await uds("2702"+key,"6702");
+  await securityAccess();
   startKeepAlive();
   log("[4/5] 3E 00 — поддержание связи (keepalive)");
   log("[5/5] 31 01 AE B1 01 — заказ USB-обновления","tx");
   r=await uds("3101AEB101","7101AEB1");
   var rc=r.slice(8,10); // 71 01 AE B1 <resultCode>
   if(rc===""||rc==="00"){
+    KEY_SENT=false; // цепочка прошла целиком — защита снята
     log("$$$ УСПЕХ: "+r+" — заказ принят; на экране ГУ должно открыться окно обновления (UpdateActivity)","ok");
   } else {
     /* Дизасм requestUpgradeUSBBySignal (uu_2.dex, registers v1=0/v2=1):
@@ -321,16 +333,12 @@ async function rollback(){
   try {
     log("[1/5] 10 03 — расширенная сессия");
     await uds("1003","5003");
-    log("[2/5] 27 01 — seed");
-    var r=await uds("2701","6701");
-    var hex=r.slice(4,12); log("  seed = "+hex);
-    var key=seed2key(hex);
-    log("[3/5] 27 02 — ключ "+key);
-    await uds("2702"+key,"6702");
+    await securityAccess();
     startKeepAlive();
     log("[4/5] 3E 00 — поддержание связи (keepalive)");
     log("[5/5] 31 01 AE 65 00 — выключение ADB","tx");
     await uds("3101AE6500","7101AE65");
+    KEY_SENT=false; // цепочка прошла целиком — защита снята
     log("$$$ ADB → off OK — гаджет снят","ok");
   }
   catch(e){ if(/7F 7F/.test(e.message)){
