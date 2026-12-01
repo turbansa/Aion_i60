@@ -142,7 +142,7 @@ async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
   var out=T.buf; T.buf=""; return out; }
 /* BUILD-ID — печатается в лог при подключении, чтобы точно знать, какая версия
    кода открыта в браузере (Pages кэширует до 10 мин — смотри этот тег при сомнениях) */
-const BUILD = "build logsave-4 · keyGuard v2 (per-seed) + AEB1 7F13-фолбэк · лог → txt/connect_log.html";
+const BUILD = "build logsave-5 · keyGuard v2 + AEB1 7F13-фолбэк + 0x78-ожидание в очереди · лог → txt/connect_log.html";
 /* шлюз — FIFO-очередь: команды (рутина, keepalive, кнопки) сериализуются вместо
    взаимных отказов «шлюз занят» (race 00:22:38: keepalive перехватил порт у рутины) */
 var G = Promise.resolve();
@@ -160,6 +160,8 @@ function command(txt,timeout){
     } finally { T.busy=false; }
   };
   var p = G.then(run,run); G = p.catch(function(){}); return p; }
+function queued(fn){ var p=G.then(fn,fn); G=p.catch(function(){}); return p; } /* ожидание 0x78 — в общей очереди, чтобы не красть байты у параллельных цепочек */
+
 function atOk(txt){ return /OK/.test(txt); }
 async function at(cmd,timeout){ var t=await command(cmd,timeout||2000); if(!atOk(t))
   throw new Error(cmd+": ожидался OK, получено '"+t.trim().replace(/\s+/g," ")+"'"); }
@@ -188,7 +190,7 @@ async function uds(payload,expect){ var t=await command(payload.toUpperCase(),40
   for(var g=0; g<15 && (d==="" || (d.indexOf("7F")===0 && d.substr(4,2)==="78")); g++){
     log("  … NRC 0x78 (в обработке), жду финальный ответ","tx");
     await sleep(500);
-    t=await drainIdle(2500);
+    t=await queued(function(){ return drainIdle(2500); });
     var m=decodeUds(t); if(m) d=m; }
   log("  -> "+(d||"(пусто)"), d.indexOf("7F")===0 ? "err" : "ok");
   if(d.indexOf("7F")===0){ var nr=d.slice(4,6); var nm=NRC[nr]?" = "+NRC[nr]:"";
