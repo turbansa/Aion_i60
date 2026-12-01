@@ -89,8 +89,11 @@ function seed2key(seedHex){ var s=seedHex.replace(/[^0-9a-fA-F]/g,"").toUpperCas
   return k.map(function(b){return ("0"+b.toString(16)).slice(-2);}).join("").toUpperCase(); }
 
 /* ===== лог ===== */
+var SESS_LOG = [];  // весь лог текущей сессии — для сохранения в connect_log.html
 function log(msg, cls){ var d=document.createElement("div"); if(cls)d.className=cls;
-  d.textContent="["+new Date().toLocaleTimeString()+"] "+msg;
+  var line="["+new Date().toLocaleTimeString()+"] "+msg;
+  d.textContent=line;
+  SESS_LOG.push(line);
   document.getElementById("log").appendChild(d);
   document.getElementById("log").scrollTop=1e9; }
 function setConn(t){ document.getElementById("conn").textContent=t; }
@@ -108,7 +111,7 @@ async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
   var out=T.buf; T.buf=""; return out; }
 /* BUILD-ID — печатается в лог при подключении, чтобы точно знать, какая версия
    кода открыта в браузере (Pages кэширует до 10 мин — смотри этот тег при сомнениях) */
-const BUILD = "build a7fc4b4 · короткие подписи: Инж. меню / ADB вкл / ADB выкл";
+const BUILD = "build logsave-1 · лог сессии → connect_log.html · сетка 4×2";
 /* шлюз — FIFO-очередь: команды (рутина, keepalive, кнопки) сериализуются вместо
    взаимных отказов «шлюз занят» (race 00:22:38: keepalive перехватил порт у рутины) */
 var G = Promise.resolve();
@@ -340,10 +343,70 @@ async function vin(){ log("=== VIN (read-only)");
   var vin=""; for(var i=6;i<r.length;i+=2) vin+=String.fromCharCode(parseInt(r.substr(i,2),16));
   log("VIN: "+vin.trim(),"ok"); }
 
+/* ===== сохранение сессии в connect_log.html ===== */
+var LOG_KEY = "i60_logfile_handle";
+function idb(){ return new Promise(function(res){
+  var q=indexedDB.open("i60log",1);
+  q.onupgradeneeded=function(){ q.result.createObjectStore("h"); };
+  q.onsuccess=function(){ res(q.result); }; q.onerror=function(){ res(null); }; }); }
+async function idbGet(k){ var db=await idb(); if(!db) return null;
+  return new Promise(function(res){ var r=db.transaction("h").objectStore("h").get(k);
+    r.onsuccess=function(){ res(r.result||null); }; r.onerror=function(){ res(null); }; }); }
+async function idbSet(k,v){ var db=await idb(); if(!db) return;
+  db.transaction("h","readwrite").objectStore("h").put(v,k); }
+
+async function logAppendToHandle(handle, block){
+  var file = await handle.getFile();
+  var text = await file.text();
+  if(!text){
+    text = "<!DOCTYPE html><html lang=ru><head><meta charset=utf-8><title>connect_log</title>"
+         + "<style>body{font:12.5px/1.5 ui-monospace,Consolas,monospace;background:#0a0d12;color:#cfe}</style>"
+         + "</head><body>\n";
+  }
+  var cut = text.lastIndexOf("</body>");
+  if(cut < 0) cut = text.length;
+  text = text.slice(0, cut) + block + text.slice(cut);
+  if(!/<\/body>/.test(text.slice(cut))) text += "</body></html>";
+  var w = await handle.createWritable({keepExistingData:false});
+  await w.write(text); await w.close();
+}
+
+async function saveSessionLog(){
+  if(!SESS_LOG.length){ log("лог сессии пуст — нечего сохранять","warn"); return; }
+  var block = "<pre style='margin:8px'>=== СЕССИЯ "+new Date().toLocaleString()+
+              " ===\n"+SESS_LOG.map(function(s){return s.replace(/&/g,"&amp;")
+              .replace(/</g,"&lt;");}).join("\n")+"\n=== КОНЕЦ СЕССИИ ===</pre>\n";
+  try {
+    if(!window.showSaveFilePicker){ throw {fallback:true}; }
+    var handle = await idbGet(LOG_KEY);
+    if(handle){
+      var perm = await handle.requestPermission({mode:"readwrite"});
+      if(perm !== "granted"){ handle = null; }
+    }
+    if(!handle){
+      handle = await showSaveFilePicker({ suggestedName:"connect_log.html",
+        types:[{description:"Лог сеансов", accept:{"text/html":[".html"]}}] });
+      await idbSet(LOG_KEY, handle);
+    }
+    await logAppendToHandle(handle, block);
+    log("лог сессии дописан в "+handle.name+" ("+SESS_LOG.length+" строк)","ok");
+  } catch(e){
+    if(e && e.fallback){
+      var blob = new Blob(["<!DOCTYPE html><html><head><meta charset=utf-8><title>connect_log</title></head><body>\n"+block+"</body></html>"],{type:"text/html"});
+      var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+      a.download="connect_log_"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".html";
+      a.click();
+      log("браузер не умеет дописывать в файл — лог сессии скачан отдельным файлом","warn");
+    } else if(e && e.name!=="AbortError"){
+      log("не удалось сохранить лог: "+e.message,"err");
+    }
+  }
+}
+
 function enableBtns(on){ for(var id of ["bMenu","bUsb","bAdb1","bOff","bVin","bExit"])
     document.getElementById(id).disabled=!on; }
 document.getElementById("bConn").onclick=connect;
-document.getElementById("bExit").onclick=async function(){ try{ await uds("1001","50"); log("сессия закрыта (1001)","ok"); }catch(e){ log(e.message,"err"); } await disconnect(true); };
+document.getElementById("bExit").onclick=async function(){ try{ await uds("1001","50"); log("сессия закрыта (1001)","ok"); }catch(e){ log(e.message,"err"); } await disconnect(true); await saveSessionLog(); };
 document.getElementById("bMenu").onclick=function(){ if(!T.busy) menuRoutine().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bUsb").onclick =function(){ if(!T.busy) usbUpdateRoutine().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bAdb1").onclick=function(){ if(!T.busy) adbRoutine("01").catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
