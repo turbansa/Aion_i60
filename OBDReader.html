@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OBDReader · DTC по CAN (03/07/0A + UDS 19) — только чтение</title>
+<style>
+:root { --bg:#14171c; --fg:#d7dde6; --ok:#7ec27e; --err:#e08585; --dim:#8a93a0; --acc:#6ab0f3; }
+body { background:var(--bg); color:var(--fg); font:14px/1.5 ui-monospace,monospace; margin:0; padding:12px; }
+button { font:inherit; padding:8px 14px; margin:4px 4px 4px 0; border:1px solid #3a4250;
+         background:#1d222b; color:var(--fg); border-radius:8px; }
+button.warn    { background:#57491a; border-color:#a8923d; color:#f2e5ab; }
+button.danger  { background:#5e2323; border-color:#a03d3d; color:#f4c9c9; }
+button:disabled { opacity:0.4; }
+#log { background:#0d1014; border:1px solid #2a3140; border-radius:8px; padding:10px;
+       height:52vh; overflow-y:auto; white-space:pre-wrap; word-break:break-all; margin-top:8px; }
+.ok { color:var(--ok); } .err { color:var(--err); } .tx { color:var(--acc); } .warn { color:#e0c885; }
+.row { margin:2px 0; }
+#conn { padding:4px 0 8px; color:var(--dim); }
+</style>
+</head>
+<body>
+<div id="conn">нет соединения</div>
+<div class="row">
+  <button id="bConn" class="warn">Подключить адаптер</button>
+  <button id="bLog">Сохранить лог (txt)</button>
+</div>
+<div class="row">
+  <button id="bDtc1" class="danger" disabled>DTC OBD (03/07/0A)</button>
+  <button id="bDtc2" class="danger" disabled>DTC OBD+ (19&nbsp;02/19&nbsp;0A)</button>
+</div>
+<div class="row">
+  <button id="bDtc3" class="danger" disabled>DTC Deep (1003&nbsp;+&nbsp;19&nbsp;04/19&nbsp;06)</button>
+</div>
+<div id="log"></div>
+<div class="row">
+ <small>Только чтение: 14 (Clear DTC) здесь нет и не будет без бэкапа 19 02. Сид/ключ не нужны —
+ чтение ошибок не требует security. Машина на «P», зажигание ON.
+ Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATM7F8).</small>
+</div>
+<script>
+const BUILD = "obdreader-1 · DTC read-only: 03/07/0A + 19 02 FF/19 0A + Deep(19 04/19 06) · без 14/Clean";
+
+/* ===== лог ===== */
+var SESS_LOG = [];
+function log(msg, cls){ var d=document.createElement("div"); if(cls)d.className=cls;
+  var line="["+new Date().toLocaleTimeString()+"] "+msg;
+  d.textContent=line; SESS_LOG.push(line);
+  document.getElementById("log").appendChild(d);
+  document.getElementById("log").scrollTop=1e9; }
+function setConn(t){ document.getElementById("conn").textContent=t; }
+function sleep(ms){ return new Promise(function(r){setTimeout(r,ms);}); }
+
+/* ===== транспорт: Web Serial + ELM327/OBDLink (как в i60.html) ===== */
+var T = { port:null, reader:null, writer:null, connected:false, buf:"", busy:false };
+async function serialReadLoop(){ var dec=new TextDecoder();
+  try { while(T.connected){ var v=await T.reader.read(); if(v.done)break;
+    T.buf += dec.decode(v.value); } } catch(e){} }
+async function drainIdle(ms){ var t=Date.now()+ms, last=T.buf.length;
+  while(Date.now()<t){ await sleep(60); if(T.buf.length!==last){ last=T.buf.length; t=Date.now()+ms; } }
+  var out=T.buf; T.buf=""; return out; }
+var G = Promise.resolve();
+function command(txt,timeout){
+  var run = async function(){
+    if(!T.connected || !T.writer) throw new Error("нет соединения");
+    T.busy=true;
+    try { await drainIdle(80); T.buf="";
+      if(!T.connected || !T.writer) throw new Error("нет соединения");
+      await T.writer.write(new TextEncoder().encode(txt+"\r"));
+      var t0=Date.now();
+      while(Date.now()-t0 < (timeout||3000)){ await sleep(50);
+        if(/>/.test(T.buf.trim().slice(-1))) break; }
+      var out=T.buf; T.buf=""; return out;
+    } finally { T.busy=false; }
+  };
+  var p = G.then(run,run); G = p.catch(function(){}); return p; }
+function atOk(txt){ return /OK/.test(txt); }
+async function at(cmd,timeout){ var t=await command(cmd,timeout||2000); if(!atOk(t))
+  throw new Error(cmd+": ожидался OK, получено '"+t.trim().replace(/\s+/g," ")+"'"); }
+
+/* разбор ответов по ЭКУ: каждая строка = кадр CAN с заголовком (ATH1/ATS1);
+   группы по заголовку, ISO-TP PCI срезается построчно (как в i60.html) */
+function decodeFrames(txt){
+  var groups={}, lines=txt.split(/[\r\n]+/);
+  for(var i=0;i<lines.length;i++){
+    var ln=lines[i].replace(/>/g,"").trim(); if(!ln) continue;
+    if(/^(AT|SEARCH|BUS|OK|\?)/.test(ln)) continue;
+    if(/NO DATA|CAN ERROR|UNABLE|STOPPED|ERROR|BUFFERFULL|FBERROR|DATAERROR|RXERROR/.test(ln)){
+      groups["__info"]=ln; continue; }
+    var mh=ln.match(/^([0-9A-Fa-f]{3})[\s:]/);
+    var hdr = mh ? mh[1].toUpperCase() : "???";
+    ln=ln.replace(/^[0-9A-Fa-f]{3}[:\s]*/,"");
+    var toks=ln.match(/[0-9A-Fa-f]{2}/g); if(!toks) continue;
+    toks=toks.map(function(x){ return x.toUpperCase(); });
+    var t0=toks[0];
+    if(t0.charAt(0)==="3"){ continue; }                 // FlowControl — не данные
+    else if(t0.charAt(0)==="0"){ toks=toks.slice(1); }  // SF
+    else if(t0.charAt(0)==="1"){ toks=toks.slice(2); }  // FF
+    else if(t0.charAt(0)==="2"){ toks=toks.slice(1); }  // CF
+    groups[hdr]=(groups[hdr]||"")+toks.join("");
+  }
+  return groups; }
+
+const NRC = {"10":"generalReject","11":"serviceNotSupported","12":"subFunctionNotSupported",
+  "13":"incorrectMessageLengthOrInvalidFormat","22":"conditionsNotCorrect","24":"requestSequenceError",
+  "31":"requestOutOfRange","33":"securityAccessDenied","36":"exceedNumberOfAttempts",
+  "37":"requiredTimeDelayNotExpired","72":"generalProgrammingFailure","78":"responsePending",
+  "7F":"serviceNotSupportedInActiveSession"};
+
+/* UDS-запрос функционально, ответ = {заголовок ЭКУ: payload}; NRC 0x78 — догоняем */
+async function udsAll(payload,timeout){
+  var t=await command(payload.toUpperCase(),timeout||4000);
+  var g=decodeFrames(t);
+  var pend=true, guard=0;
+  while(pend && guard<15){
+    pend=false;
+    for(var h in g){ if(h!=="__info" && g[h].indexOf("7F")===0 && g[h].substr(4,2)==="78"){ pend=true; break; } }
+    if(!pend) break;
+    log("  … NRC 0x78 (в обработке), жду финальный ответ","tx");
+    await sleep(500); guard++;
+    t=await drainIdle(2500);
+    var m=decodeFrames(t);
+    for(var h2 in m){ if(h2!=="__info" && m[h2]) g[h2]=m[h2]; }
+    if(m["__info"] && !Object.keys(m).some(function(x){return x!=="__info";}) && guard>3) break;
+  }
+  for(var h3 in g){
+    if(h3==="__info"){ if(g[h3]) log("  ("+g[h3]+")","warn"); continue; }
+    var d3=g[h3];
+    if(d3.indexOf("7F")===0){ var nr=d3.substr(4,2);
+      log("  ["+h3+"] отказ 7F "+nr+(NRC[nr]?" = "+NRC[nr]:""),"err"); delete g[h3]; }
+    else log("  ["+h3+"] "+d3,"ok");
+  }
+  return g; }
+
+/* ===== декодер DTC ===== */
+function hx(b){ return ("0"+b.toString(16)).slice(-2).toUpperCase(); }
+function dtcName(b1,b2){
+  var L="PCBU"[(b1>>6)&3];
+  return L+((b1>>4)&3).toString()+(b1&0xF).toString(16)+hx(b2); }
+function dtcStatus(b){
+  var bits=["testFailed","testFailedThisCycle","pendingDTC","confirmedDTC","testNotCompletedSinceLastClear",
+            "testFailedSinceLastClear","testNotCompletedThisOperationCycle","warningIndicatorRequested"];
+  var out=[];
+  for(var i=0;i<8;i++) if((b>>(7-i))&1) out.push(bits[i]);
+  return out.length?out.join(", "):"флагов нет"; }
+/* legislated: 43/47 — пары 2байта; 4A — записи 2байта+статус */
+function parseObdModes(sid,p){
+  var n=parseInt(p.substr(2,2),16)||0, off=4, out=[];
+  if(sid==="4A"){
+    for(var i=0;i<n && off+6<=p.length;i++){ var d=p.substr(off,6); off+=6;
+      out.push({raw:d.substr(0,4), dtc:dtcName(parseInt(d.substr(0,2),16),parseInt(d.substr(2,2),16)),
+                st:parseInt(d.substr(4,2),16)}); }
+  } else {
+    for(var j=0;j<n && off+4<=p.length;j++){ var d2=p.substr(off,4); off+=4;
+      if(d2==="0000") break;
+      out.push({raw:d2, dtc:dtcName(parseInt(d2.substr(0,2),16),parseInt(d2.substr(2,2),16)), st:null}); }
+  }
+  return out; }
+/* UDS 19: записи после байта availability; recLen 6 (19 02) или 8 (19 0A) */
+function parse59(p,off,recLen){
+  var out=[];
+  for(var i=off;i+recLen<=p.length;i+=recLen){
+    var r=p.substr(i,recLen);
+    var b1=parseInt(r.substr(0,2),16), b2=parseInt(r.substr(2,2),16);
+    var st = recLen===6 ? parseInt(r.substr(4,2),16) : parseInt(r.substr(6,2),16);
+    out.push({raw:r.substr(0,4), dtc:dtcName(b1,b2), st:st});
+  }
+  return out; }
+
+/* ===== кнопка 1: DTC OBD (03/07/0A) ===== */
+async function dtcObd(){
+  var modes=[["03","43","confirmed"],["07","47","pending"],["0A","4A","permanent"]];
+  var any=false;
+  for(var i=0;i<modes.length;i++){
+    var m=modes[i];
+    log("=== Mode "+m[0]+" ("+m[2]+")","tx");
+    var g=await udsAll(m[0],3500);
+    for(var h in g){ if(h==="__info") continue;
+      var d=g[h];
+      if(d.substr(0,2)!==m[1]) continue;
+      var list=parseObdModes(m[1],d);
+      if(list.length){ any=true;
+        for(var j=0;j<list.length;j++)
+          log("  ["+h+"] "+list[j].dtc+(list[j].st!==null?" · "+dtcStatus(list[j].st):""),"err");
+      } else log("  ["+h+"] ошибок нет","ok");
+    }
+  }
+  if(!any) log("$$$ DTC OBD: ошибок не найдено","ok"); }
+
+/* ===== кнопка 2: DTC OBD+ (19 02 FF + 19 0A) ===== */
+var FOUND=[];
+async function dtcUds(){
+  FOUND=[];
+  log("=== 19 02 FF — все DTC по статусу (функционально)","tx");
+  var g=await udsAll("1902FF",4500);
+  for(var h in g){ if(h==="__info") continue; var d=g[h];
+    if(d.substr(0,4)!=="5902") continue;
+    var recs=parse59(d,6,6);
+    if(!recs.length){ log("  ["+h+"] DTC нет","ok"); continue; }
+    for(var i=0;i<recs.length;i++){ FOUND.push({ec:h,dtc:recs[i].dtc,raw:recs[i].raw});
+      log("  ["+h+"] "+recs[i].dtc+" · "+dtcStatus(recs[i].st),"err"); } }
+  log("=== 19 0A — поддерживаемые DTC","tx");
+  var g2=await udsAll("190A",4500);
+  for(var h2 in g2){ if(h2==="__info") continue; var d2=g2[h2];
+    if(d2.substr(0,4)!=="590A") continue;
+    var rem=d2.length-6;
+    if(rem>0 && rem%8===0){
+      var recs2=parse59(d2,6,8);
+      for(var k=0;k<recs2.length;k++)
+        log("  ["+h2+"] "+recs2[k].dtc+" · "+dtcStatus(recs2[k].st),"ok");
+    } else log("  ["+h2+"] сырой формат: "+d2+" (разберу по фактическим данным)","warn"); }
+  if(!FOUND.length) log("$$$ DTC OBD+: активных DTC не найдено","ok");
+  else log("найдено DTC: "+FOUND.length+" — кнопка Deep даст по ним снапшоты (19 04/19 06)","ok"); }
+
+/* ===== кнопка 3: DTC Deep (1003 + 19 02 + 19 04/19 06) — только чтение ===== */
+async function dtcDeep(){
+  log("=== DTC Deep: 1003 → 19 02 → 19 04/19 06 по найденным","tx");
+  log("[1] 10 03 — расширенная сессия (функционально)","tx");
+  await udsAll("1003",3500);
+  log("[2] 19 02 FF — переопрос в расширенной сессии","tx");
+  var g=await udsAll("1902FF",4500);
+  var dtcs=[];
+  for(var h in g){ if(h==="__info") continue; var d=g[h];
+    if(d.substr(0,4)!=="5902") continue;
+    var recs=parse59(d,6,6);
+    for(var i=0;i<recs.length;i++) if(dtcs.indexOf(recs[i].raw)<0) dtcs.push(recs[i].raw); }
+  for(var k=0;k<FOUND.length;k++) if(dtcs.indexOf(FOUND[k].raw)<0) dtcs.push(FOUND[k].raw);
+  if(!dtcs.length){ log("DTC не найдено — Deep завершён","ok"); return; }
+  log("[3] 19 04/19 06 по "+dtcs.length+" DTC (лимит 12 за прогон)","tx");
+  for(var m=0;m<dtcs.length && m<12;m++){
+    var raw=dtcs[m];
+    log("  · 19 04 "+raw+" — снапшот","tx");
+    try{ var g4=await udsAll("1904"+raw,4000);
+      for(var h4 in g4){ if(h4!=="__info") log("    ["+h4+"] "+g4[h4],"ok"); } }
+    catch(e){ log("    "+e.message,"err"); }
+    log("  · 19 06 "+raw+" 01 — расширенные данные","tx");
+    try{ var g6=await udsAll("1906"+raw+"01",4000);
+      for(var h6 in g6){ if(h6!=="__info") log("    ["+h6+"] "+g6[h6],"ok"); } }
+    catch(e){ log("    "+e.message,"err"); }
+  }
+  try{ log("[4] 10 01 — возврат в дефолтную сессию","tx"); await udsAll("1001",2500); }catch(e){}
+  log("$$$ Deep завершён — только чтение, ничего не стиралось","ok"); }
+
+/* ===== сохранение лога ===== */
+document.getElementById("bLog").onclick=function(){
+  if(!SESS_LOG.length){ log("лог пуст — нечего сохранять","warn"); return; }
+  var txt = "OBDReader · лог сеанса · "+new Date().toLocaleString()+"\n"
+          + "================================================\n"
+          + SESS_LOG.join("\n") + "\n";
+  var blob = new Blob([txt],{type:"text/plain;charset=utf-8"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "OBDReader_log_"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
+  log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
+
+/* ===== подключение ===== */
+function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3"])
+  document.getElementById(id).disabled=!on; }
+async function disconnect(clear){
+  try{ if(T.reader) await T.reader.cancel(); }catch(e){}
+  try{ if(T.port) await T.port.close(); }catch(e){}
+  T.port=null; T.reader=null; T.writer=null; T.connected=false;
+  if(clear){ setConn("нет соединения"); enableBtns(false); } }
+
+const INIT_PRE  = ["ATE0","ATL0","ATH1","ATS1","ATR1","ATM0"];
+const INIT_POST = ["ATAT0","ATSTFF","ATSH7DF","ATCF7E8","ATM7F8","ATFCSH7DF","ATFCSD300000","ATFCSM1"];
+
+async function connect(){
+  if(!("serial" in navigator)){ setConn("Web Serial нет — нужен Chrome/Chromium"); return; }
+  try {
+    setConn("выбор порта…");
+    var port = await navigator.serial.requestPort();
+    var bauds=[38400,115200,57600,9600,230400], found=null;
+    for(var bi=0;bi<bauds.length;bi++){
+      try { await port.open({baudRate:bauds[bi],dataBits:8,stopBits:1,parity:"none",
+                             flowControl:"none",bufferSize:4096}); } catch(e){ continue; }
+      T.port=port; T.connected=true;
+      T.writer=port.writable.getWriter(); T.reader=port.readable.getReader();
+      serialReadLoop();
+      try { var t=await command("ATI",1500); if(t.indexOf("ELM")>=0||t.indexOf("STN")>=0||t.indexOf("OBDLINK")>=0||/OK/.test(t)){
+              found=bauds[bi]; log("адаптер: "+t.trim().split(/\r?\n/)[0]); break; } } catch(e){}
+      await disconnect(false);
+    }
+    if(!found) throw new Error("адаптер не отвечает на ATI");
+    log("бод: "+found);
+    for(var i=0;i<INIT_PRE.length;i++){ await at(INIT_PRE[i]); }
+    log("шину выбираю: HS-CAN 500k (ATTP6) · запросы 7DF · ответы 7E8–7EF","tx");
+    await at("ATPC");
+    await at("ATTP6");
+    for(var j=0;j<INIT_POST.length;j++){ await at(INIT_POST[j]); }
+    setConn("онлайн · "+found+" · HS-CAN · 7DF → 7E8–7EF (read-only)");
+    enableBtns(true); log("○ "+BUILD,"ok");
+    log("подключено. Кнопки: OBD → законод. режимы, OBD+ → UDS 19 в дефолтной сессии, Deep → расширенная сессия.","ok");
+  } catch(e){ setConn("ошибка: "+e.message); try{ await disconnect(false); }catch(_){}}
+}
+
+document.getElementById("bConn").onclick=function(){ if(!T.busy) connect(); };
+document.getElementById("bDtc1").onclick=function(){ if(!T.busy) dtcObd().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+document.getElementById("bDtc2").onclick=function(){ if(!T.busy) dtcUds().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+document.getElementById("bDtc3").onclick=function(){ if(!T.busy) dtcDeep().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+</script>
+</body>
+</html>

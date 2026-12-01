@@ -6,6 +6,10 @@
   UDS-цепочка `10 03 → 27 01 → 27 02 (AES) → 3E`, рутины: инженерное меню `31 01 2B 00`,
   ADB on/off `31 01 AE 65 01/00`, USB_Update `31 01 AE B1 01`, лог сеанса в txt/`connect_log.html`.
   zero-seed + keyGuard: ключ `27 02` отправляется один раз за соединение адаптера.
+- **OBDReader.html** (рядом с i60.html): чтение ошибок по CAN — только read-only:
+  DTC OBD (Mode 03/07/0A через 7DF), DTC OBD+ (UDS `19 02 FF` + `19 0A`),
+  DTC Deep (`10 03` + `19 04` снапшоты / `19 06` расширенные данные по найденным DTC).
+  Без 14/Clean и без security: чтению ошибок сид/ключ не нужны. Лог → `OBDReader_log_<дата>.txt`.
 - **Ветка `vibe/doip-tool-6485bd` (draft PR):** отдельный DoIP-инструмент (ENET-переходник) —
   `doip.py` / `doip_app.py` / `doip.html`.
 
