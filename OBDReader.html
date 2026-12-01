@@ -40,10 +40,10 @@ button:disabled { opacity:0.4; }
 <div class="row">
  <small>Только чтение: 14 (Clear DTC) здесь нет и не будет без бэкапа 19 02. Сид/ключ не нужны —
  чтение ошибок не требует security. Машина на «P», зажигание ON.
- Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATM7F8).</small>
+ Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATCM7F8).</small>
 </div>
 <script>
-const BUILD = "obdreader-4 · фильтры до ATTP6 + bounded drainIdle (анти-зависание) + INIT/ошибки в лог + локальное время"
+const BUILD = "obdreader-5 · фикс ATM7F8→ATCM7F8 (маска ELM) · фильтры до ATTP6 + bounded drainIdle + INIT/ошибки в лог"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -332,10 +332,11 @@ async function disconnect(clear){
 
 const INIT_PRE  = ["ATE0","ATL0","ATH1","ATS1","ATR1","ATM0"];
 /* фильтры ДО смены протокола (аналог ATCRA7AB в i60): окно между ATTP6 и поздними
-   ATCF7E8/ATM7F8 без фильтра на живой шине заваливает сериал → зависание (было на машине).
+   ATCF7E8/ATCM7F8 без фильтра на живой шине заваливает сериал → зависание (было на машине).
    ELM327 хранит CAN-фильтры при смене протокола; повтор после ATTP6 — на случай прошивок, которые их сбрасывают. */
-const INIT_FILT = ["ATSH7DF","ATCF7E8","ATM7F8"];
-const INIT_POST = ["ATAT0","ATSTFF","ATSH7DF","ATCF7E8","ATM7F8","ATFCSH7DF","ATFCSD300000","ATFCSM1"];
+/* ATCM (Can Mask), не ATM — ATM7F8 для ELM не существует → '?' (нашёл лог 00:29) */
+const INIT_FILT = ["ATSH7DF","ATCF7E8","ATCM7F8"];
+const INIT_POST = ["ATAT0","ATSTFF","ATSH7DF","ATCF7E8","ATCM7F8","ATFCSH7DF","ATFCSD300000","ATFCSM1"];
 
 async function connect(){
   if(!("serial" in navigator)){ setConn("Web Serial нет — нужен Chrome/Chromium"); return; }
