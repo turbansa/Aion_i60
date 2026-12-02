@@ -32,6 +32,8 @@ button:disabled { opacity:0.4; }
 <div class="row">
   <button id="bDtc3" class="danger" disabled>DTC Deep (1003&nbsp;+&nbsp;19&nbsp;04/19&nbsp;06)</button>
   <button id="bMod9" class="danger" disabled>Mode 09 (VIN / Cal&nbsp;ID / CVN)</button>
+  <button id="bWake" class="warn" disabled>Пробуждение (10&nbsp;03 адресно)</button>
+  <button id="bSleep" class="warn" disabled>Усыпить (10&nbsp;01 адресно)</button>
 </div>
 <div class="row">
   <button id="bDid1" class="danger" disabled>DID Scan (из прошивки)</button>
@@ -45,7 +47,7 @@ button:disabled { opacity:0.4; }
  Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATCM7F8).</small>
 </div>
 <script>
-const BUILD = "obdreader-7 · фиксы: Mode 09 ответ 49xx (был 50xx) · DID Full запросы на resp−8 (7E2/7E3/7E4/7E6) · Deep всегда 10 01"
+const BUILD = "obdreader-8 · wake-first: 10 03/10 01 адресно по ЭКУ (без broadcast) · порядок: разбудить → читать → усыпить"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -312,6 +314,41 @@ async function didScanPlus(){
   log("$$$ DID Scan+ завершён: ответили "+found.length+"/32"+(found.length?": "+found.join(", "):""),"ok");
   log("имена DID предположительные — сверяем с фактическими значениями (это и есть разведка)","warn"); }
 
+/* ===== Wake-first: сессия — адресно, без broadcast (гирлянда ламп была от broadcast 10 03).
+   Порядок работы: Пробуждение → OBD+/Mode 09/DID-сканы → Усыпить. 10 03/10 01 — не запись,
+   это штатная смена режима диагностики, обратимо (плюс S3-таймаут ~5 с сам закрывает сессию). */
+var AWAKE={}; /* hdr → сессия открыта */
+async function sessionAddr(sid,expect,what){
+  var done=0;
+  for(var e=0;e<FUNC_ECUS.length;e++){
+    var req=FUNC_ECUS[e][0], hdr=FUNC_ECUS[e][1], who=FUNC_ECUS[e][2];
+    try{
+      await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); await at("ATCRA"+hdr,2000);
+      var g=await udsAll(sid,3000,false,expect);
+      var ok=false;
+      for(var h in g){ if(h!=="__info" && g[h].substr(0,4)===expect) ok=true; }
+      if(ok){ done++; if(what==="wake") AWAKE[hdr]=true; else delete AWAKE[hdr];
+        log("  ["+hdr+"] "+who+" — "+(what==="wake"?"расширенная сессия открыта":"сессия закрыта"),"ok"); }
+      else log("  ["+hdr+"] не подтвердил "+expect+" (возможно, уже в этом режиме)","warn");
+    }catch(err){ log("  ["+hdr+"] ошибка — "+err.message,"err"); }
+    try{ await at("ATCRA",2000); }catch(_){}  /* снять адресный фильтр */
+  }
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); }catch(_){}  /* вернуть функциональный */
+  return done; }
+async function wakeAll(){
+  if(!T.connected){ log("нет соединения","warn"); return; }
+  log("=== Пробуждение: 10 03 адресно по одному ЭКУ (без broadcast)","tx");
+  var n=await sessionAddr("1003","5003","wake");
+  log("$$$ Пробуждение завершено: "+n+"/4 ЭКУ в расширенной сессии. Теперь OBD+ / Mode 09 / DID-сканы.","ok");
+  if(n) setConn("онлайн · расширенная сессия "+n+"/4 · read-only");
+  else log("никто не ответил — проверь зажигание ON; читать всё равно можно (DID-сканы работают и в дефолте)","warn"); }
+async function sleepAll(){
+  if(!T.connected){ log("нет соединения","warn"); return; }
+  log("=== Усыпить: 10 01 адресно по одному ЭКУ","tx");
+  var n=await sessionAddr("1001","5001","sleep");
+  log("$$$ Готово: сессии закрыты у "+n+" ЭКУ. Шина спокойно заснёт.","ok");
+  if(T.connected) setConn("онлайн · дефолтная сессия · read-only"); }
+
 /* ===== Mode 09: VIN / Calibration ID / CVN (легислативные, read-only) =====
    Это поля Car Scanner «Идентификатор калибровки» и «Номера проверки калибровки» */
 async function mode09(){
@@ -325,7 +362,7 @@ async function mode09(){
     var hit=false;
     for(var h in g){ if(h==="__info") continue; var d=g[h];
       if(d.substr(0,4)!=="49"+sid) continue; hit=true;
-      var val=d.substr(8); /* 49 <sid> <количество> — данные после трёх байт заголовка */
+      var val=d.substr(6); /* 49 <sid> <количество> = 3 байта = 6 hex — данные после них (substr(8) съедал первый байт VIN) */
       log("  ["+h+"] "+d+" · данные: "+val+" · ASCII: "+hexToAscii(val),"ok"); }
     if(!hit) log("  — ответов с данными нет","warn");
   }
@@ -396,7 +433,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3","bMod9","bDid1","bDid2","bDid3"])
+function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3","bMod9","bDid1","bDid2","bDid3","bWake","bSleep"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -414,6 +451,7 @@ const INIT_POST = ["ATAT0","ATSTFF","ATSH7DF","ATCF7E8","ATCM7F8","ATFCSH7DF","A
 
 async function connect(){
   if(!("serial" in navigator)){ setConn("Web Serial нет — нужен Chrome/Chromium"); return; }
+  AWAKE={}; /* новая сессия адаптера — состояние сессий ЭКУ сброшено */
   try {
     setConn("выбор порта…");
     var port = await navigator.serial.requestPort();
@@ -447,6 +485,8 @@ document.getElementById("bDtc1").onclick=function(){ if(!T.busy) dtcObd().catch(
 document.getElementById("bDtc2").onclick=function(){ if(!T.busy) dtcUds().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDtc3").onclick=function(){ if(!T.busy) dtcDeep().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bMod9").onclick=function(){ if(!T.busy) mode09().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+document.getElementById("bWake").onclick=function(){ if(!T.busy) wakeAll().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+document.getElementById("bSleep").onclick=function(){ if(!T.busy) sleepAll().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid1").onclick=function(){ if(!T.busy) didScan().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid2").onclick=function(){ if(!T.busy) didScanPlus().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bDid3").onclick=function(){ if(!T.busy) didScanFull().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
