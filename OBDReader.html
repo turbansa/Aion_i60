@@ -47,7 +47,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-10 · multi-frame reassembly (полные VIN 17 байт / SN 20 байт) · расширенный DID-каталог из emo.dex (PKI/BT/WiFi/GPS/дисплей, ~35 DID, AVM исключены)"
+const BUILD = "obdreader-11 · фикс адресации ГУ в DID Full: запросы 72B (не 7A3) + FC 300014, как в i60.html — ГУ молчал (NO DATA) из-за неверного адреса"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -469,9 +469,11 @@ var FUNC_ECUS=[ /* [запрос, ответ, кто] */
   ["7E3","7EB","VCU · UAES · part 1110003ARD · в Car Scanner = «ECM-EngineControl»"],
   ["7E4","7EC","DCU / HV Drive · part 1510046CVN24"],
   ["7E6","7EE","IPS / EVT · part 2730003CVN02"]];
-/* DID Full идёт и по ГУ: физический адрес запроса = адрес ответа − 8 → 7AB − 8 = 7A3 */
+/* DID Full идёт и по ГУ. ВАЖНО (прогон 00:38, NO DATA на всё): ГУ НЕ принимает запросы на 7A3 (= 7AB−8,
+   закономерность OBD-II здесь не работает). Физический адрес запроса ГУ на T51 = 72B (тестер-адрес
+   платформы), как настроен i60.html: ATSH72B / ATFCSH72B / ATCRA7AB / ATFCSD300014. */
 var FULL_ECUS=FUNC_ECUS.concat([
-  ["7A3","7AB","ГУ · SW 8789AFT010 S.003 · ищем UUID/SN-дубли (DID/EOL)"]]);
+  ["72B","7AB","ГУ · SW 8789AFT010 S.003 · ищем UUID/SN-дубли (DID/EOL)"]]);
 /* полные мультибайтовые идентификаторы — помечаем осмысленно (после multi-frame фикса приходят целиком) */
 function didLabel(did,val){
   if(did==="F190") return " ← ПОЛНЫЙ VIN ("+(val.length/2)+" байт; ожидаем 17)";
@@ -489,6 +491,7 @@ async function didScanFull(){
       await at("ATSH"+req,2000);       /* запросы — на физический адрес ЭКУ */
       await at("ATFCSH"+req,2000);     /* FC — от адреса отправителя запроса, иначе мультифрейм обрывается */
       await at("ATCRA"+hdr,2000);      /* принимаем только адрес ответа этого ЭКУ */
+      await at("ATFCSD"+(hdr==="7AB"?"300014":"300000"),2000); /* FC SD: для ГУ — 300014 (эталон i60.html), для остальных — 300000 */
       /* при необходимости адресно разбудить ЭКУ перед чтением (без broadcast) */
       var cur=null, gf=await udsAll("22F186",2500,true,"620186");
       for(var hf in gf){ if(hf!=="__info" && gf[hf].substr(0,6)==="620186") cur=gf[hf].substr(6,2); }
@@ -526,6 +529,7 @@ async function didScanFull(){
       }
     } catch(err){ log("  "+hdr+": ошибка — "+err.message+"; перехожу к следующему ЭКУ","err"); }
     try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}   /* снять адресный фильтр + жёстко вернуть CF/CM */
+    try{ await at("ATFCSD300000",2000); }catch(_){}                  /* вернуть FC SD по умолчанию (после ГУ было 300014) */
   }
   try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}  /* вернуть функциональный режим */
   log("$$$ DID Full завершён: всего "+total+" полных ответов. Ничего не писалось.","ok");
