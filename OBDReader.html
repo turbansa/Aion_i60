@@ -22,32 +22,32 @@ button:disabled { opacity:0.4; }
 <body>
 <div id="conn">нет соединения</div>
 <div class="row">
-  <button id="bConn" class="warn">Подключить адаптер</button>
+  <button id="bConn" class="warn">Подключить</button>
   <button id="bLog">Сохранить лог (txt)</button>
 </div>
 <div class="row">
-  <button id="bDtc1" class="danger" disabled>DTC OBD (03/07/0A)</button>
-  <button id="bDtc2" class="danger" disabled>DTC OBD+ (19&nbsp;02/19&nbsp;0A)</button>
+  <button id="bDeep" class="danger" disabled>Deep</button>
+  <button id="bDtc" class="danger" disabled>DTC</button>
+  <button id="bMod9" class="danger" disabled>Mode 09</button>
+  <button id="bDid3" class="danger" disabled>DID Full</button>
 </div>
 <div class="row">
-  <button id="bDtc3" class="danger" disabled>DTC Deep (1003&nbsp;+&nbsp;19&nbsp;04/19&nbsp;06)</button>
-  <button id="bMod9" class="danger" disabled>Mode 09 (VIN / Cal&nbsp;ID / CVN)</button>
-  <button id="bWake" class="warn" disabled>Пробуждение (10&nbsp;03 адресно)</button>
-  <button id="bSleep" class="warn" disabled>Усыпить (10&nbsp;01 адресно)</button>
+  <button id="bFull" class="danger" disabled>AnalizeFull</button>
+  <button id="bWide" class="danger" disabled>Срез шины</button>
 </div>
 <div class="row">
-  <button id="bDid1" class="danger" disabled>DID Scan (из прошивки)</button>
-  <button id="bDid2" class="danger" disabled>DID Scan+ (F180–F19F)</button>
-  <button id="bDid3" class="danger" disabled>DID Full (по одному ЭКУ, полные строки)</button>
+  <button id="bSleep" class="warn" disabled>Усыпить (10&nbsp;01)</button>
+  <button id="bDisc" disabled>Отключить</button>
 </div>
 <div id="log"></div>
 <div class="row">
- <small>Только чтение: 14 (Clear DTC) здесь нет и не будет без бэкапа 19 02. Сид/ключ не нужны —
- чтение ошибок не требует security. Машина на «P», зажигание ON.
- Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATCM7F8).</small>
+ <small>Только чтение: 14 (Clear DTC) здесь нет и не будет без бэкапа 19 02. Машина на «P», зажигание ON.
+ DTC = 03/07/0A + 19 02/19 0A · Deep = расширенная сессия + снапшоты · Mode 09 = VIN/CalID/CVN ·
+ DID Full = все DID адресно (5 ЭКУ, вкл. ГУ) · AnalizeFull = всё одним прогоном ·
+ Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-8 · wake-first: 10 03/10 01 адресно по ЭКУ (без broadcast) · порядок: разбудить → читать → усыпить"
+const BUILD = "obdreader-9 · 4 ряда: DTC (03/07/0A + 19 02/19 0A) · Deep с умным пробуждением · Mode 09 · DID Full (5 ЭКУ, вкл. ГУ 7A3→7AB) · AnalizeFull · Срез шины · Усыпить/Отключить · F186-проверка перед 10 03/10 01 · ре-ассерт CF/CM после ATCRA · busy-lock"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -232,11 +232,17 @@ async function dtcUds(){
   if(!FOUND.length) log("$$$ DTC OBD+: активных DTC не найдено","ok");
   else log("найдено DTC: "+FOUND.length+" — кнопка Deep даст по ним снапшоты (19 04/19 06)","ok"); }
 
+/* ===== DTC одной кнопкой (бывшие OBD + OBD+): 03/07/0A → 19 02 FF → 19 0A ===== */
+async function dtcFull(){ await dtcObd(); await dtcUds(); }
+
 /* ===== кнопка 3: DTC Deep (1003 + 19 02 + 19 04/19 06) — только чтение ===== */
 async function dtcDeep(){
   log("=== DTC Deep: 1003 → 19 02 → 19 04/19 06 по найденным","tx");
-  log("[1] 10 03 — расширенная сессия (функционально)","tx");
-  await udsAll("1003",3500);
+  /* умное пробуждение: если все 4 уже в расширенной сессии — broadcast 10 03 не шлём (гирлянды не будет) */
+  var st=await sessionState(), need=false;
+  for(var s=0;s<FUNC_ECUS.length;s++) if(st[FUNC_ECUS[s][1]]!=="03") need=true;
+  if(!need) log("  все 4 ЭКУ уже в расширенной сессии — broadcast 10 03 не нужен, читаем сразу","ok");
+  else { log("[1] 10 03 — расширенная сессия (функционально, возможна гирлянда ламп)","tx"); await udsAll("1003",3500); }
   log("[2] 19 02 FF — переопрос в расширенной сессии","tx");
   var g=await udsAll("1902FF",4500);
   var dtcs=[];
@@ -268,11 +274,7 @@ function hexToAscii(h){ var s="";
   for(var i=0;i+2<=h.length;i+=2){ var c=parseInt(h.substr(i,2),16);
     s += (c>=0x20 && c<0x7f) ? String.fromCharCode(c) : "·"; }
   return s; }
-/* то, что мы ВИДЕЛИ в прошивке/дампах за все сессии */
-var FIRMWARE_DIDS=[
-  ["F190","VIN (наш из i60.html, ГУ отвечает и по 7AB, и функционально)"],
-  ["0100","EOL-блок 0100 (перед записью всегда бэкап; само чтение безопасно)"],
-  ["0101","EOL-блок 0101 (чтение безопасно)"]];
+/* (кнопки DID Scan / DID Scan+ убраны в obdreader-9 — их полностью покрывает DID Full) */
 /* стандартный ISO-диапазон идентификации: уверенные имена; остальные уточним по ответу */
 var DID_NAMES={
   "F180":"boot software identification (?)","F181":"application software identification (?)",
@@ -282,69 +284,101 @@ var DID_NAMES={
   "F197":"programming date (?)","F19C":"ECU serial number (?)","F19E":"ODX file (?)"};
 function didName(did){ return DID_NAMES[did] || ("DID "+did+" (станд. диапазон)"); }
 
-async function didScan(){
-  log("=== DID Scan: DIDs, виденные в прошивке/дампах (только чтение)","tx");
-  for(var i=0;i<FIRMWARE_DIDS.length;i++){
-    var did=FIRMWARE_DIDS[i][0], name=FIRMWARE_DIDS[i][1];
-    log("=== 22 "+did+" — "+name,"tx");
-    var g=await udsAll("22"+did,3000,false,"62"+did);
-    var hit=false;
-    for(var h in g){ if(h==="__info") continue; var d=g[h];
-      if(d.substr(0,2)!=="62") continue; hit=true;
-      var val=d.substr(6);
-      log("  ["+h+"] "+val+" · ASCII: "+hexToAscii(val),"ok"); }
-    if(!hit) log("  — ответов с данными нет","warn");
-  }
-  log("$$$ DID Scan завершён (ничего не писалось)","ok"); }
+/* ===== Срез шины: осознанное «вскрытие» — весь диагностический диапазон 7xx =====
+   Технику нашли случайно 02.12 (флуд 18:59:22/19:01:45): broadcast + ослабленный фильтр
+   → отвечают ~20 ЭКУ, включая ГУ 7AB со всей DTC-историей. Здесь это фича:
+   фильтр 7xx (не «всё подряд»), после — жёсткое восстановление 7E8/7F8. Только чтение. */
+async function busWide(){
+  log("=== Срез шины: broadcast 10 03 → 19 02 FF с фильтром 7xx — увидим все ЭКУ шины","tx");
+  log("⚠️ Возможна гирлянда ламп (это broadcast). Только чтение; фильтры верну жёстко.","warn");
+  try{ await at("ATCRA",2000); }catch(_){}
+  try{ await at("ATCM700",2000); await at("ATCF700",2000); }catch(_){}
+  log("[1] 10 03 — расширенная сессия (функционально)","tx");
+  try{ await udsAll("1003",3500); }catch(_){}
+  log("[2] 19 02 FF — вся шина","tx");
+  var g=await udsAll("1902FF",8000), cnt=0;
+  for(var h in g){ if(h==="__info") continue; cnt++;
+    var d=g[h];
+    if(d.substr(0,4)==="5902"){
+      var recs=parse59(d,6,6);
+      if(!recs.length) log("  ["+h+"] DTC нет","ok");
+      else for(var i=0;i<recs.length;i++)
+        log("  ["+h+"] "+recs[i].dtc+" · "+dtcStatus(recs[i].st),"err");
+    } else log("  ["+h+"] "+d,"ok"); }
+  log("[3] 10 01 — усыпаю шину обратно","tx");
+  try{ await udsAll("1001",2500); }catch(_){}
+  try{ await at("ATCF7E8",2000); await at("ATCM7F8",2000); }catch(_){}
+  log("$$$ Срез шины завершён: ответили "+cnt+" ЭКУ. Фильтры восстановлены (7E8/7F8).","ok"); }
 
-async function didScanPlus(){
-  log("=== DID Scan+: перебор стандартного диапазона F180–F19F (32 DID)","tx");
-  var found=[];
-  for(var n=0xF180;n<=0xF19F;n++){
-    var did=hx(n>>8)+hx(n&0xFF);
-    var g=await udsAll("22"+did,2500,true); // тихий режим — лог только попаданий
-    var names=[];
-    for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did) names.push(h); } /* строго свой DID — хвосты чужих 62-ответов не считаем */
-    if(names.length){ found.push(did);
-      for(var i=0;i<names.length;i++){
-        var val=g[names[i]].substr(6);
-        log("  22 "+did+" — "+didName(did)+" → ["+names[i]+"] "+val+" · ASCII: "+hexToAscii(val),"ok"); } }
-    else log("  22 "+did+" — ответов нет","warn");
-  }
-  log("$$$ DID Scan+ завершён: ответили "+found.length+"/32"+(found.length?": "+found.join(", "):""),"ok");
-  log("имена DID предположительные — сверяем с фактическими значениями (это и есть разведка)","warn"); }
+/* ===== AnalizeFull: всё одним нажатием ===== */
+async function analizeFull(){
+  log("=== AnalizeFull: Пробуждение → DTC → Mode 09 → DID Full (5 ЭКУ) → Усыпить","tx");
+  log("⚠️ Длинный прогон (~20–30 мин, из-за 0x78). Машина на «P», зажигание ON. Ничего не пишется.","warn");
+  await wakeAll();
+  await dtcFull();
+  await mode09();
+  await didScanFull();
+  await sleepAll();
+  log("$$$ AnalizeFull завершён. Только чтение — ничего не стёрто.","ok"); }
 
 /* ===== Wake-first: сессия — адресно, без broadcast (гирлянда ламп была от broadcast 10 03).
    Порядок работы: Пробуждение → OBD+/Mode 09/DID-сканы → Усыпить. 10 03/10 01 — не запись,
    это штатная смена режима диагностики, обратимо (плюс S3-таймаут ~5 с сам закрывает сессию). */
 var AWAKE={}; /* hdr → сессия открыта */
+/* жёсткая переустановка фильтров приёма: на клоне ELM снятие ATCRA ослабляло и CF/CM
+   → «вскрытие» всей шины (флуд 18:59:22/19:01:45). После каждого снятия — вернуть. */
+async function filtersHard(){ try{ await at("ATCF7E8",2000); await at("ATCM7F8",2000); }catch(_){} }
+/* адресное чтение сессии каждого ЭКУ (22 F186): 01=дефолт, 03=расширенная */
+async function sessionState(){
+  var res={};
+  for(var e=0;e<FUNC_ECUS.length;e++){
+    var req=FUNC_ECUS[e][0], hdr=FUNC_ECUS[e][1];
+    try{
+      await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); await at("ATCRA"+hdr,2000);
+      var g=await udsAll("22F186",2500,true,"620186");
+      for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="620186") res[hdr]=g[h].substr(6,2); }
+    }catch(_){}
+    try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}
+  }
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
+  return res; }
 async function sessionAddr(sid,expect,what){
   var done=0;
   for(var e=0;e<FUNC_ECUS.length;e++){
     var req=FUNC_ECUS[e][0], hdr=FUNC_ECUS[e][1], who=FUNC_ECUS[e][2];
     try{
       await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); await at("ATCRA"+hdr,2000);
-      var g=await udsAll(sid,3000,false,expect);
-      var ok=false;
-      for(var h in g){ if(h!=="__info" && g[h].substr(0,4)===expect) ok=true; }
-      if(ok){ done++; if(what==="wake") AWAKE[hdr]=true; else delete AWAKE[hdr];
-        log("  ["+hdr+"] "+who+" — "+(what==="wake"?"расширенная сессия открыта":"сессия закрыта"),"ok"); }
-      else log("  ["+hdr+"] не подтвердил "+expect+" (возможно, уже в этом режиме)","warn");
+      /* F186-проверка: не дёргать ЭКУ, который уже в нужном режиме (урок 02.12) */
+      var cur=null, gf=await udsAll("22F186",2500,true,"620186");
+      for(var hf in gf){ if(hf!=="__info" && gf[hf].substr(0,6)==="620186") cur=gf[hf].substr(6,2); }
+      var skip = (what==="wake" && cur==="03") || (what==="sleep" && cur==="01");
+      if(skip){
+        if(what==="wake") AWAKE[hdr]=true; else delete AWAKE[hdr];
+        done++;
+        log("  ["+hdr+"] "+who+" — уже в "+(cur==="03"?"расширенной":"дефолтной")+" сессии, не дёргаю","ok");
+      } else {
+        var g=await udsAll(sid,3000,false,expect);
+        var ok=false;
+        for(var h in g){ if(h!=="__info" && g[h].substr(0,4)===expect) ok=true; }
+        if(ok){ done++; if(what==="wake") AWAKE[hdr]=true; else delete AWAKE[hdr];
+          log("  ["+hdr+"] "+who+" — "+(what==="wake"?"расширенная сессия открыта":"сессия закрыта"),"ok"); }
+        else log("  ["+hdr+"] не подтвердил "+expect+" (возможно, уже в этом режиме)","warn");
+      }
     }catch(err){ log("  ["+hdr+"] ошибка — "+err.message,"err"); }
-    try{ await at("ATCRA",2000); }catch(_){}  /* снять адресный фильтр */
+    try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}  /* снять адресный фильтр + ЖЁСТКО вернуть CF/CM */
   }
-  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); }catch(_){}  /* вернуть функциональный */
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}  /* вернуть функциональный */
   return done; }
 async function wakeAll(){
   if(!T.connected){ log("нет соединения","warn"); return; }
-  log("=== Пробуждение: 10 03 адресно по одному ЭКУ (без broadcast)","tx");
+  log("=== Пробуждение: F186-проверка → 10 03 адресно (только спящим)","tx");
   var n=await sessionAddr("1003","5003","wake");
   log("$$$ Пробуждение завершено: "+n+"/4 ЭКУ в расширенной сессии. Теперь OBD+ / Mode 09 / DID-сканы.","ok");
   if(n) setConn("онлайн · расширенная сессия "+n+"/4 · read-only");
   else log("никто не ответил — проверь зажигание ON; читать всё равно можно (DID-сканы работают и в дефолте)","warn"); }
 async function sleepAll(){
   if(!T.connected){ log("нет соединения","warn"); return; }
-  log("=== Усыпить: 10 01 адресно по одному ЭКУ","tx");
+  log("=== Усыпить: F186-проверка → 10 01 адресно (только бодрым)","tx");
   var n=await sessionAddr("1001","5001","sleep");
   log("$$$ Готово: сессии закрыты у "+n+" ЭКУ. Шина спокойно заснёт.","ok");
   if(T.connected) setConn("онлайн · дефолтная сессия · read-only"); }
@@ -381,17 +415,25 @@ var FUNC_ECUS=[ /* [запрос, ответ, кто] */
   ["7E3","7EB","VCU · UAES · part 1110003ARD · в Car Scanner = «ECM-EngineControl»"],
   ["7E4","7EC","DCU / HV Drive · part 1510046CVN24"],
   ["7E6","7EE","IPS / EVT · part 2730003CVN02"]];
+/* DID Full идёт и по ГУ: физический адрес запроса = адрес ответа − 8 → 7AB − 8 = 7A3 */
+var FULL_ECUS=FUNC_ECUS.concat([
+  ["7A3","7AB","ГУ · SW 8789AFT010 S.003 · ищем UUID/SN-дубли (DID/EOL)"]]);
 async function didScanFull(){
   log("=== DID Full: адресно по одному ЭКУ · F180–F19F + EOL 0100/0101, полные строки","tx");
-  log("⚠️ Длинный прогон: 4 ЭКУ × ~34 запроса (до ~10–15 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
+  log("⚠️ Длинный прогон: 5 ЭКУ × ~34 запроса (до ~15 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
   var report={}, total=0;
-  for(var e=0;e<FUNC_ECUS.length;e++){
+  for(var e=0;e<FULL_ECUS.length;e++){
     var req=FUNC_ECUS[e][0], hdr=FUNC_ECUS[e][1], who=FUNC_ECUS[e][2], mine=[];
     log("--- "+hdr+" (запросы на "+req+") · "+who,"tx");
     try{
       await at("ATSH"+req,2000);       /* запросы — на физический адрес ЭКУ */
       await at("ATFCSH"+req,2000);     /* FC — от адреса отправителя запроса, иначе мультифрейм обрывается */
       await at("ATCRA"+hdr,2000);      /* принимаем только адрес ответа этого ЭКУ */
+      /* при необходимости адресно разбудить ЭКУ перед чтением (без broadcast) */
+      var cur=null, gf=await udsAll("22F186",2500,true,"620186");
+      for(var hf in gf){ if(hf!=="__info" && gf[hf].substr(0,6)==="620186") cur=gf[hf].substr(6,2); }
+      if(cur!=="03"){ log("  · ЭКУ не в расширенной сессии — адресный 10 03","tx");
+        try{ await udsAll("1003",3000,false,"5003"); }catch(_){ } }
       for(var n=0xF180;n<=0xF19F;n++){
         var did=hx(n>>8)+hx(n&0xFF);
         var g=await udsAll("22"+did,2500,true);
@@ -410,9 +452,9 @@ async function didScanFull(){
       log("--- "+hdr+": ответил по "+mine.length+" DID","ok");
       if(!mine.length) log("    (0 ответов — проверь зажигание ON; если снова 0, адрес запроса может отличаться)","warn");
     } catch(err){ log("  "+hdr+": ошибка — "+err.message+"; перехожу к следующему ЭКУ","err"); }
-    try{ await at("ATCRA",2000); }catch(_){}   /* снять адресный фильтр (ATCRA без аргумента) */
+    try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}   /* снять адресный фильтр + жёстко вернуть CF/CM */
   }
-  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); }catch(_){}  /* вернуть функциональный режим */
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}  /* вернуть функциональный режим */
   log("$$$ DID Full завершён: всего "+total+" полных ответов. Ничего не писалось.","ok");
   log("Эти значения — эталон для README: полные boot-ID, part-номера, даты F199, блоки F184.","ok"); }
 
@@ -433,7 +475,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bDtc1","bDtc2","bDtc3","bMod9","bDid1","bDid2","bDid3","bWake","bSleep"])
+function enableBtns(on){ for(var id of ["bDeep","bDtc","bMod9","bDid3","bFull","bWide","bSleep","bDisc"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -476,20 +518,31 @@ async function connect(){
     for(var j=0;j<INIT_POST.length;j++){ await atL(INIT_POST[j]); }
     setConn("онлайн · "+found+" · HS-CAN · 7DF → 7E8–7EF (read-only)");
     enableBtns(true); log("○ "+BUILD,"ok");
-    log("подключено. Кнопки: OBD → законод. режимы, OBD+ → UDS 19 в дефолтной сессии, Deep → расширенная сессия.","ok");
+    log("подключено. Кнопки: DTC → 03/07/0A + 19 02/19 0A · Deep → расш. сессия + снапшоты · Mode 09 → VIN/CalID/CVN · DID Full → все DID адресно · AnalizeFull → всё сразу · Срез шины → вся шина.","ok");
   } catch(e){ log("ОШИБКА ПОДКЛЮЧЕНИЯ: "+e.message,"err"); setConn("ошибка: "+e.message); try{ await disconnect(false); }catch(_){}}
 }
 
-document.getElementById("bConn").onclick=function(){ if(!T.busy) connect(); };
-document.getElementById("bDtc1").onclick=function(){ if(!T.busy) dtcObd().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bDtc2").onclick=function(){ if(!T.busy) dtcUds().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bDtc3").onclick=function(){ if(!T.busy) dtcDeep().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bMod9").onclick=function(){ if(!T.busy) mode09().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bWake").onclick=function(){ if(!T.busy) wakeAll().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bSleep").onclick=function(){ if(!T.busy) sleepAll().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bDid1").onclick=function(){ if(!T.busy) didScan().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bDid2").onclick=function(){ if(!T.busy) didScanPlus().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
-document.getElementById("bDid3").onclick=function(){ if(!T.busy) didScanFull().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+var OP=false;
+function opWrap(fn){ return function(){
+  if(OP){ log("⏳ идёт операция — кнопки заблокированы до её завершения","warn"); return; }
+  if(!T.connected){ log("нет соединения — сначала «Подключить»","warn"); return; }
+  OP=true; enableBtns(false);
+  var p; try{ p=fn(); }catch(e){ p=Promise.reject(e); }
+  p.catch(function(e){ log("ОШИБКА: "+e.message,"err"); })
+   .then(function(){ OP=false; enableBtns(T.connected); }); }; }
+document.getElementById("bConn").onclick=function(){ if(OP||T.busy){ log("⏳ идёт операция — подожди","warn"); return; } connect(); };
+document.getElementById("bDeep").onclick=opWrap(dtcDeep);
+document.getElementById("bDtc").onclick=opWrap(dtcFull);
+document.getElementById("bMod9").onclick=opWrap(mode09);
+document.getElementById("bDid3").onclick=opWrap(didScanFull);
+document.getElementById("bFull").onclick=opWrap(analizeFull);
+document.getElementById("bWide").onclick=opWrap(busWide);
+document.getElementById("bSleep").onclick=opWrap(sleepAll);
+document.getElementById("bDisc").onclick=function(){
+  if(OP){ log("⏳ идёт операция — сначала дай ей завершиться","warn"); return; }
+  log("=== Отключение","tx");
+  disconnect(true);
+  log("отключено. Не забудь «Сохранить лог», если ещё не сохранён.","ok"); };
 </script>
 </body>
 </html>
