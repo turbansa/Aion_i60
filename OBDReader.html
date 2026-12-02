@@ -47,7 +47,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-9b · фикс DID Full (FULL_ECUS — ГУ 7A3 больше не пропускается) · имена DID F18C/F193/F199 по фактам 02.12"
+const BUILD = "obdreader-10 · multi-frame reassembly (полные VIN 17 байт / SN 20 байт) · расширенный DID-каталог из emo.dex (PKI/BT/WiFi/GPS/дисплей, ~35 DID, AVM исключены)"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -95,7 +95,13 @@ async function atL(cmd,timeout){
   catch(e){ log("  "+cmd+" ← ОШИБКА: "+e.message,"err"); throw e; } }
 
 /* разбор ответов по ЭКУ: каждая строка = кадр CAN с заголовком (ATH1/ATS1);
-   группы по заголовку, ISO-TP PCI срезается построчно (как в i60.html) */
+   группы по заголовку, ISO-TP PCI срезается построчно (как в i60.html).
+   MULTI-FRAME REASSEMBLY (obdreader-10): раньше склеивались все строки подряд без учёта PCI FF —
+   VIN (17 байт) и SN (20 байт) обрезались до первого кадра (лог 01:02: «HAC»), а паддинг хвостового
+   кадра прилипал к данным. Теперь: FF объявляет длину LL (12 бит), CF доклеиваются, при достижении LL
+   строка обрезается ровно по данным. Состояние сборки живёт между вызовами decodeFrames —
+   кадры мультифрейм-ответа приходят в разных drainIdle-порциях при догоне 0x78. */
+var MF = {}; /* hdr → {len:байт, buf:hex} — открытый мультифрейм-ответ */
 function decodeFrames(txt){
   var groups={}, lines=txt.split(/[\r\n]+/);
   for(var i=0;i<lines.length;i++){
@@ -108,12 +114,19 @@ function decodeFrames(txt){
     ln=ln.replace(/^[0-9A-Fa-f]{3}[:\s]*/,"");
     var toks=ln.match(/[0-9A-Fa-f]{2}/g); if(!toks) continue;
     toks=toks.map(function(x){ return x.toUpperCase(); });
-    var t0=toks[0];
-    if(t0.charAt(0)==="3"){ continue; }                 // FlowControl — не данные
-    else if(t0.charAt(0)==="0"){ toks=toks.slice(1); }  // SF
-    else if(t0.charAt(0)==="1"){ toks=toks.slice(2); }  // FF
-    else if(t0.charAt(0)==="2"){ toks=toks.slice(1); }  // CF
-    groups[hdr]=(groups[hdr]||"")+toks.join("");
+    var t0=toks[0], c=t0.charAt(0);
+    if(c==="3"){ continue; }                     // FlowControl — не данные
+    else if(c==="0"){                            // SF — полный одиночный ответ
+      MF[hdr]=null; groups[hdr]=toks.slice(1).join(""); }
+    else if(c==="1"){                            // FF: LL = 12 бит ((b0&0x0F)<<8 | b1)
+      var L=((parseInt(t0,16)&0x0F)<<8)+parseInt(toks[1],16);
+      MF[hdr]={len:L, buf:toks.slice(2).join("")};
+      groups[hdr]=MF[hdr].buf; }
+    else if(c==="2"){                            // CF — доклеиваем к открытому FF
+      if(MF[hdr]){ MF[hdr].buf+=toks.slice(1).join("");
+        groups[hdr]= MF[hdr].buf.length>=MF[hdr].len*2 ? MF[hdr].buf.substr(0,MF[hdr].len*2) : MF[hdr].buf; }
+      else groups[hdr]=(groups[hdr]||"")+toks.slice(1).join(""); /* CF без FF — хвост прошлого запроса */
+    }
   }
   return groups; }
 
@@ -282,8 +295,48 @@ var DID_NAMES={
   "F189":"ECU software version","F190":"VIN","F191":"ECU hardware number (?)",
   "F192":"ECU supply number (?)","F195":"system name (?)","F196":"repair shop / tester serial (?)",
   "F197":"programming date (?)","F19C":"ECU serial number (?)","F19E":"ODX file (?)",
-  "F18C":"EOL-идентификатор ЭКУ (на ГУ = заводской SN)","F18A":"пометка","F193":"HW-строка","F199":"дата прошивки"};
+  "F18C":"EOL-идентификатор ЭКУ (на ГУ = заводской SN)","F18A":"пометка (supplier identifier)","F193":"HW-строка","F199":"дата прошивки",
+  "F18E":"part-номер GAC (KA PN)","F18F":"серийный номер ЭКУ GAC (GAC ECU serial)",
+  "FDD3":"версия GOS (main)","FDE2":"версия карт"};
 function didName(did){ return DID_NAMES[did] || ("DID "+did+" (станд. диапазон)"); }
+/* ===== расширенный именованный DID-каталог (obdreader-10) — имена из emo.dex (AVN, DIAG_22_*).
+   Только чтение 22 xx. ИСКЛЮЧЕНО по этической линии: AVM-камерные 0305/030A–030D/0330 (калибровки)
+   и FE62 (android factory reset — не трогаем даже чтением). */
+var DID_EXT=[ /* [DID, имя] */
+  ["0102","конфигурация автомобиля (vehicle configuration)"],
+  ["0111","заводской/EOL-блок (?)"],
+  ["0116","заводской/EOL-блок (?)"],
+  ["0310","заводской/EOL-блок (?)"],
+  ["0E02","PKI: apply (статус применения сертификата)"],
+  ["0E03","PKI: статус сертификата"],
+  ["0E04","PKI: цикл обслуживания сертификата"],
+  ["0E05","PKI: версия SDK"],
+  ["1052","PKI: domain name"],
+  ["1053","PKI: port"],
+  ["FD30","громкость аудио"],
+  ["FD40","частота AM/FM-тюнера"],
+  ["FD50","MAC-адрес Bluetooth"],
+  ["FD53","собственный MAC Bluetooth"],
+  ["FD60","MAC-адрес Wi-Fi"],
+  ["FD61","питание Wi-Fi-модуля"],
+  ["FD62","режим Wi-Fi"],
+  ["FD63","режим Wi-Fi (2)"],
+  ["FD64","SSID Wi-Fi"],
+  ["FD65","собственный MAC Wi-Fi"],
+  ["FD66","IP хоста (Wi-Fi)"],
+  ["FD80","GPS-инфо"],
+  ["FD81","статус GPS-локации"],
+  ["FD82","статус гироскопа"],
+  ["FDD3","версия GOS (main)"],
+  ["FDE2","версия карт"],
+  ["AE00","дисплей IVI: уникальный ID"],
+  ["AE01","дисплей IVI: HW-версия"],
+  ["AE02","дисплей IVI: SW-версия"],
+  ["AE03","дисплей IVI: температура"],
+  ["AE04","дисплей IVI: DTC"],
+  ["AE05","дисплей IVI: код неисправности"],
+  ["AE3A","дисплей IVI: TP-версия"],
+  ["F18F","серийный номер ЭКУ GAC (GAC ECU serial)"]];
 
 /* ===== Срез шины: осознанное «вскрытие» — весь диагностический диапазон 7xx =====
    Технику нашли случайно 02.12 (флуд 18:59:22/19:01:45): broadcast + ослабленный фильтр
@@ -419,9 +472,15 @@ var FUNC_ECUS=[ /* [запрос, ответ, кто] */
 /* DID Full идёт и по ГУ: физический адрес запроса = адрес ответа − 8 → 7AB − 8 = 7A3 */
 var FULL_ECUS=FUNC_ECUS.concat([
   ["7A3","7AB","ГУ · SW 8789AFT010 S.003 · ищем UUID/SN-дубли (DID/EOL)"]]);
+/* полные мультибайтовые идентификаторы — помечаем осмысленно (после multi-frame фикса приходят целиком) */
+function didLabel(did,val){
+  if(did==="F190") return " ← ПОЛНЫЙ VIN ("+(val.length/2)+" байт; ожидаем 17)";
+  if(did==="F18C") return " ← ПОЛНЫЙ SN/UUID ЭКУ ("+(val.length/2)+" байт; на ГУ ожидаем 20)";
+  if(did==="F18F") return " ← серийник ЭКУ GAC ("+(val.length/2)+" байт)";
+  return ""; }
 async function didScanFull(){
-  log("=== DID Full: адресно по одному ЭКУ · F180–F19F + EOL 0100/0101, полные строки","tx");
-  log("⚠️ Длинный прогон: 5 ЭКУ × ~34 запроса (до ~15 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
+  log("=== DID Full: адресно по одному ЭКУ · фаза 1: F180–F19F + EOL 0100/0101 · фаза 2: именованный каталог из emo.dex (PKI/BT/WiFi/GPS/дисплей), полные строки","tx");
+  log("⚠️ Длинный прогон: 5 ЭКУ × ~70 запросов (~20–30 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
   var report={}, total=0;
   for(var e=0;e<FULL_ECUS.length;e++){
     var req=FULL_ECUS[e][0], hdr=FULL_ECUS[e][1], who=FULL_ECUS[e][2], mine=[];
@@ -441,7 +500,7 @@ async function didScanFull(){
         for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did){
           mine.push(did); total++;
           var val=g[h].substr(6);
-          log("  22 "+did+" — "+didName(did)+" → "+val+" · ASCII: "+hexToAscii(val),"ok"); } }
+          log("  22 "+did+" — "+didName(did)+" → "+val+" · ASCII: "+hexToAscii(val)+didLabel(did,val),"ok"); } }
       }
       for(var b=0;b<2;b++){ var did2=["0100","0101"][b]; /* EOL-блоки, чтение безопасно */
         var g2=await udsAll("22"+did2,2500,true);
@@ -450,14 +509,27 @@ async function didScanFull(){
           var v2=g2[h2].substr(6);
           log("  22 "+did2+" — EOL-блок → "+v2+" · ASCII: "+hexToAscii(v2),"ok"); } } }
       report[hdr]=mine;
-      log("--- "+hdr+": ответил по "+mine.length+" DID","ok");
-      if(!mine.length) log("    (0 ответов — проверь зажигание ON; если снова 0, адрес запроса может отличаться)","warn");
+      log("--- "+hdr+": фаза 1 — ответил по "+mine.length+" DID","ok");
+      if(!mine.length){
+        log("    (0 ответов — фазу 2 пропускаю: ЭКУ не отвечает; проверь зажигание ON)","warn");
+      } else {
+        log("  · фаза 2: расширенный каталог "+DID_EXT.length+" DID (имена из emo.dex)","tx");
+        for(var x=0;x<DID_EXT.length;x++){
+          var xd=DID_EXT[x][0], xn=DID_EXT[x][1];
+          var gx=await udsAll("22"+xd,2500,true);
+          for(var hx2 in gx){ if(hx2!=="__info" && gx[hx2].substr(0,6)==="62"+xd){
+            mine.push(xd); total++;
+            var vx=gx[hx2].substr(6);
+            log("  22 "+xd+" — "+xn+" → "+vx+" · ASCII: "+hexToAscii(vx)+didLabel(xd,vx),"ok"); } }
+        }
+        log("--- "+hdr+": итого "+mine.length+" DID (обе фазы)","ok");
+      }
     } catch(err){ log("  "+hdr+": ошибка — "+err.message+"; перехожу к следующему ЭКУ","err"); }
     try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}   /* снять адресный фильтр + жёстко вернуть CF/CM */
   }
   try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}  /* вернуть функциональный режим */
   log("$$$ DID Full завершён: всего "+total+" полных ответов. Ничего не писалось.","ok");
-  log("Эти значения — эталон для README: полные boot-ID, part-номера, даты F199, блоки F184.","ok"); }
+  log("Эталон для README: полные VIN/SN (multi-frame), boot-ID, part-номера, даты F199, PKI/BT/WiFi/GPS-блоки.","ok"); }
 
 /* ===== сохранение лога ===== */
 function localStamp(){ var d=new Date(),p=function(n){ return ("0"+n).slice(-2); };
