@@ -47,7 +47,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-9 · 4 ряда: DTC (03/07/0A + 19 02/19 0A) · Deep с умным пробуждением · Mode 09 · DID Full (5 ЭКУ, вкл. ГУ 7A3→7AB) · AnalizeFull · Срез шины · Усыпить/Отключить · F186-проверка перед 10 03/10 01 · ре-ассерт CF/CM после ATCRA · busy-lock"
+const BUILD = "obdreader-9b · фикс DID Full (FULL_ECUS — ГУ 7A3 больше не пропускается) · имена DID F18C/F193/F199 по фактам 02.12"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -281,7 +281,8 @@ var DID_NAMES={
   "F182":"software fingerprint (?)","F187":"spare part number","F188":"ECU software number",
   "F189":"ECU software version","F190":"VIN","F191":"ECU hardware number (?)",
   "F192":"ECU supply number (?)","F195":"system name (?)","F196":"repair shop / tester serial (?)",
-  "F197":"programming date (?)","F19C":"ECU serial number (?)","F19E":"ODX file (?)"};
+  "F197":"programming date (?)","F19C":"ECU serial number (?)","F19E":"ODX file (?)",
+  "F18C":"EOL-идентификатор ЭКУ (на ГУ = заводской SN)","F18A":"пометка","F193":"HW-строка","F199":"дата прошивки"};
 function didName(did){ return DID_NAMES[did] || ("DID "+did+" (станд. диапазон)"); }
 
 /* ===== Срез шины: осознанное «вскрытие» — весь диагностический диапазон 7xx =====
@@ -423,7 +424,7 @@ async function didScanFull(){
   log("⚠️ Длинный прогон: 5 ЭКУ × ~34 запроса (до ~15 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
   var report={}, total=0;
   for(var e=0;e<FULL_ECUS.length;e++){
-    var req=FUNC_ECUS[e][0], hdr=FUNC_ECUS[e][1], who=FUNC_ECUS[e][2], mine=[];
+    var req=FULL_ECUS[e][0], hdr=FULL_ECUS[e][1], who=FULL_ECUS[e][2], mine=[];
     log("--- "+hdr+" (запросы на "+req+") · "+who,"tx");
     try{
       await at("ATSH"+req,2000);       /* запросы — на физический адрес ЭКУ */
