@@ -45,7 +45,7 @@ button:disabled { opacity:0.4; }
  Адресация функциональная (7DF), ответы ловятся в диапазоне 7E8–7EF (ATCF7E8/ATCM7F8).</small>
 </div>
 <script>
-const BUILD = "obdreader-6b · DID Full (адресно по ЭКУ) + Mode 09 (VIN/CalID/CVN) + теги поздних хвостов"
+const BUILD = "obdreader-7 · фиксы: Mode 09 ответ 49xx (был 50xx) · DID Full запросы на resp−8 (7E2/7E3/7E4/7E6) · Deep всегда 10 01"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -243,7 +243,9 @@ async function dtcDeep(){
     var recs=parse59(d,6,6);
     for(var i=0;i<recs.length;i++) if(dtcs.indexOf(recs[i].raw)<0) dtcs.push(recs[i].raw); }
   for(var k=0;k<FOUND.length;k++) if(dtcs.indexOf(FOUND[k].raw)<0) dtcs.push(FOUND[k].raw);
-  if(!dtcs.length){ log("DTC не найдено — Deep завершён","ok"); return; }
+  if(!dtcs.length){
+    try{ log("[4] 10 01 — возврат в дефолтную сессию (всегда, чтобы шина спала спокойно)","tx"); await udsAll("1001",2500); }catch(_){}
+    log("DTC не найдено — Deep завершён","ok"); return; }
   log("[3] 19 04/19 06 по "+dtcs.length+" DTC (лимит 12 за прогон)","tx");
   for(var m=0;m<dtcs.length && m<12;m++){
     var raw=dtcs[m];
@@ -317,11 +319,14 @@ async function mode09(){
   for(var m=0;m<3;m++){
     var sid=["02","04","06"][m], name=["VIN","Calibration ID","CVN"][m];
     log("--- 09 "+sid+" — "+name,"tx");
-    var g=await udsAll("09"+sid,4000,false,"50"+sid);
+    /* legislated Mode 09 отвечает SID+0x40 = "49"! (не "50" — это ответ UDS-сессии 10 xx;
+      баг 18:15: валидные ответы 49 02/49 04/49 06 были помечены «хвостом» и потеряны) */
+    var g=await udsAll("09"+sid,4000,false,"49"+sid);
     var hit=false;
     for(var h in g){ if(h==="__info") continue; var d=g[h];
-      if(d.substr(0,4)!=="50"+sid) continue; hit=true;
-      log("  ["+h+"] "+d+" · ASCII: "+hexToAscii(d),"ok"); }
+      if(d.substr(0,4)!=="49"+sid) continue; hit=true;
+      var val=d.substr(8); /* 49 <sid> <количество> — данные после трёх байт заголовка */
+      log("  ["+h+"] "+d+" · данные: "+val+" · ASCII: "+hexToAscii(val),"ok"); }
     if(!hit) log("  — ответов с данными нет","warn");
   }
   log("$$$ Mode 09 завершён (ничего не писалось)","ok"); }
@@ -331,23 +336,25 @@ async function mode09(){
    их consecutive-кадры сталкиваются и хвосты терялись (лог 01:02: VIN = «HAC» вместо 17 байт).
    Адресно отвечает один ЭКУ. ВАЖНО: переключаем не только ATSH, но и ATFCSH (заголовок
    flow-control) — ЭКУ ждёт FC от адреса отправителя запроса, иначе CF снова оборвутся.
-   Карта 7EA/7EB/7EC/7EE подтверждена прогоном 01:02 (F180/F187/F197 и др.). */
-var FUNC_ECUS=[
-  ["7EA","BMS/BCU · GPULSE · part 2520105CVN20"],
-  ["7EB","VCU · UAES · part 1110003ARD · в Car Scanner = «ECM-EngineControl»"],
-  ["7EC","DCU / HV Drive · part 1510046CVN24"],
-  ["7EE","IPS / EVT · part 2730003CVN02"]];
+   Карта 7EA/7EB/7EC/7EE подтверждена прогоном 01:02 (F180/F187/F197 и др.).
+   АДРЕСА ЗАПРОСОВ (баг 18:17: слал на адрес ответа — ЭКУ молчали): физический адрес
+   запроса = адрес ответа − 8 (7E0↔7E8 … 7E6↔7EE, законодательная пара OBD-II). */
+var FUNC_ECUS=[ /* [запрос, ответ, кто] */
+  ["7E2","7EA","BMS/BCU · GPULSE · part 2520105CVN20"],
+  ["7E3","7EB","VCU · UAES · part 1110003ARD · в Car Scanner = «ECM-EngineControl»"],
+  ["7E4","7EC","DCU / HV Drive · part 1510046CVN24"],
+  ["7E6","7EE","IPS / EVT · part 2730003CVN02"]];
 async function didScanFull(){
   log("=== DID Full: адресно по одному ЭКУ · F180–F19F + EOL 0100/0101, полные строки","tx");
   log("⚠️ Длинный прогон: 4 ЭКУ × ~34 запроса (до ~10–15 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
   var report={}, total=0;
   for(var e=0;e<FUNC_ECUS.length;e++){
-    var hdr=FUNC_ECUS[e][0], who=FUNC_ECUS[e][1], mine=[];
-    log("--- "+hdr+" · "+who,"tx");
+    var req=FUNC_ECUS[e][0], hdr=FUNC_ECUS[e][1], who=FUNC_ECUS[e][2], mine=[];
+    log("--- "+hdr+" (запросы на "+req+") · "+who,"tx");
     try{
-      await at("ATSH"+hdr,2000);       /* запросы — адресно */
-      await at("ATFCSH"+hdr,2000);     /* FC — от того же адреса, иначе мультифрейм обрывается */
-      await at("ATCRA"+hdr,2000);      /* принимаем только этого ЭКУ */
+      await at("ATSH"+req,2000);       /* запросы — на физический адрес ЭКУ */
+      await at("ATFCSH"+req,2000);     /* FC — от адреса отправителя запроса, иначе мультифрейм обрывается */
+      await at("ATCRA"+hdr,2000);      /* принимаем только адрес ответа этого ЭКУ */
       for(var n=0xF180;n<=0xF19F;n++){
         var did=hx(n>>8)+hx(n&0xFF);
         var g=await udsAll("22"+did,2500,true);
@@ -364,6 +371,7 @@ async function didScanFull(){
           log("  22 "+did2+" — EOL-блок → "+v2+" · ASCII: "+hexToAscii(v2),"ok"); } } }
       report[hdr]=mine;
       log("--- "+hdr+": ответил по "+mine.length+" DID","ok");
+      if(!mine.length) log("    (0 ответов — проверь зажигание ON; если снова 0, адрес запроса может отличаться)","warn");
     } catch(err){ log("  "+hdr+": ошибка — "+err.message+"; перехожу к следующему ЭКУ","err"); }
     try{ await at("ATCRA",2000); }catch(_){}   /* снять адресный фильтр (ATCRA без аргумента) */
   }
