@@ -25,6 +25,7 @@ button:disabled { opacity:0.4; }
 <div class="row">
   <button id="bConn" class="warn">Подключить адаптер</button>
   <button id="bVin"  class="warn" disabled>VIN (read-only)</button>
+  <button id="bDid"  class="warn" disabled>DID-разведка (read-only)</button>
 </div>
 <div class="row">
   <button id="bMenu" class="danger" disabled>Инж. меню (2B&nbsp;00)</button>
@@ -146,7 +147,7 @@ async function drainIdle(ms,hardMs){ var t=Date.now()+ms, last=T.buf.length, dea
   var out=T.buf; T.buf=""; return out; }
 /* BUILD-ID — печатается в лог при подключении, чтобы точно знать, какая версия
    кода открыта в браузере (Pages кэширует до 10 мин — смотри этот тег при сомнениях) */
-const BUILD = "build logsave-7 · bounded drainIdle (дедлайн 2 с) — страховка от бесконечного ожидания тишины";
+const BUILD = "build logsave-8 · bounded drainIdle (дедлайн 2 с) · DID-разведка ГУ 7AB (F180–F1A0 + EOL 0100–010F, только чтение, автогреп UUID/SN)";
 /* шлюз — FIFO-очередь: команды (рутина, keepalive, кнопки) сериализуются вместо
    взаимных отказов «шлюз занят» (race 00:22:38: keepalive перехватил порт у рутины) */
 var G = Promise.resolve();
@@ -377,6 +378,62 @@ async function vin(){ log("=== VIN (read-only)");
   var vin=""; for(var i=6;i<r.length;i+=2) vin+=String.fromCharCode(parseInt(r.substr(i,2),16));
   log("VIN: "+vin.trim(),"ok"); }
 
+/* ===== DID-разведка ГУ (7AB) — только чтение. Охота за дублями UUID/SN из фото
+   инженерки в ЛЮБОЙ кодировке: ASCII-строкой, ASCII-в-hex или сырыми байтами.
+   Сессия: 10 03 адресно (ATCRA7AB — отвечает только ГУ, никакой гирлянды), в конце 10 01. ===== */
+function asciiOf(hex){ var s=""; for(var i=0;i+1<hex.length;i+=2){
+  var c=parseInt(hex.substr(i,2),16); s+=(c>=32&&c<127)?String.fromCharCode(c):"·"; } return s; }
+var DID_NAMES={"F180":"boot SW","F181":"app SW","F184":"пакет/тег","F186":"дефолт. сессия",
+  "F187":"part number","F189":"SW/HW version","F18A":"пометка","F18E":"assembly","F190":"VIN",
+  "F193":"HW строка","F195":"platform","F197":"идентиф.","F199":"дата прошивки",
+  "0100":"EOL-блок","0101":"EOL-блок"};
+var UUID_PATS=[
+  ["AIONT5… (ASCII в hex-байтах)","41494F4E5435"],
+  ["K2X9SG… (ASCII в hex-байтах)","4B3258395347"],
+  ["041428 как ASCII-цифры","303431343238"],
+  ["041428 как hex-байты","041428"],
+  ["41428 как ASCII-цифры","3431343238"],
+  ["1820F (хвост SN) как ASCII","3138323046"]];
+async function udsQuiet(payload){ /* как uds(), но без логов на каждый шаг — для перебора DID */
+  var t=await command(payload.toUpperCase(),4000);
+  var d=decodeUds(t);
+  T.pending=true;
+  for(var g=0; g<12 && (d==="" || (d.indexOf("7F")===0 && d.substr(4,2)==="78")); g++){
+    if(!T.connected) break;
+    await sleep(500);
+    t=await queued(function(){ return drainIdle(300); });
+    var m=decodeUds(t); if(m) d=m; }
+  T.pending=false;
+  return d; }
+async function didRecon(){
+  var DIDS_STD=[], DIDS_EOL=[];
+  for(var d_=0xF180; d_<=0xF1A0; d_++) DIDS_STD.push(d_.toString(16).toUpperCase());
+  for(var e_=0x0100; e_<=0x010F; e_++) DIDS_EOL.push(e_.toString(16).toUpperCase());
+  log("=== DID-разведка ГУ (7AB): F180–F1A0 + EOL 0100–010F — ТОЛЬКО чтение","tx");
+  log("⚠ Прогон ~49 запросов, несколько минут. Ничего не пишется. Ищем дубли UUID/SN в любой кодировке.","warn");
+  try{ await uds("1003","5003"); log("расширенная сессия открыта (10 03, адресно — только ГУ)","ok"); }
+  catch(e){ log("10 03: "+e.message+" — продолжаю (возможно, сессия уже открыта)","warn"); }
+  var okcnt=0, hits=0;
+  var lists=[["STD",DIDS_STD],["EOL",DIDS_EOL]];
+  for(var li=0;li<lists.length;li++){
+    for(var di=0;di<lists[li][1].length;di++){
+      var did=lists[li][1][di];
+      var d=await udsQuiet("22"+did);
+      if(d.indexOf("62")!==0) continue;       /* 7F/пусто — DID не поддерживается, молча */
+      okcnt++;
+      var data=d.substr(6);
+      var as=asciiOf(data);
+      var nm=DID_NAMES[did]?(" · "+DID_NAMES[did]):"";
+      log("22 "+did+nm+" → "+(data||"(пусто)")+(as.replace(/·/g,"").length>=3?" · ASCII: "+as:""),"ok");
+      var dataU=data.toUpperCase(), asU=as.toUpperCase();
+      for(var pi=0;pi<UUID_PATS.length;pi++){
+        if(dataU.indexOf(UUID_PATS[pi][1])>=0 || asU.indexOf(UUID_PATS[pi][1])>=0){
+          log("⚠⚠ СОВПАДЕНИЕ с UUID/SN ("+UUID_PATS[pi][0]+") в DID "+did+": "+data,"err"); hits++; } }
+    } }
+  log("=== DID-разведка завершена: ответили "+okcnt+"/49 · совпадений с UUID/SN: "+hits
+     +(hits?" — в лог не публиковать, сверить с фото инженерки":" — по стандартным DID ГУ их не отдаёт; след. шаг: EOL-зоны шире / файловая система"),"tx");
+  try{ await uds("1001","5001"); log("сессия закрыта (10 01)","ok"); }catch(e){} }
+
 /* ===== сохранение сессии в connect_log.html ===== */
 var LOG_KEY = "i60_logfile_handle";
 function idb(){ return new Promise(function(res){
@@ -437,7 +494,7 @@ async function saveSessionLog(){
   }
 }
 
-function enableBtns(on){ for(var id of ["bMenu","bUsb","bAdb1","bOff","bVin","bExit"])
+function enableBtns(on){ for(var id of ["bMenu","bUsb","bAdb1","bOff","bVin","bExit","bDid"])
     document.getElementById(id).disabled=!on; }
 document.getElementById("bConn").onclick=connect;
 document.getElementById("bExit").onclick=async function(){ try{ await uds("1001","50"); log("сессия закрыта (1001)","ok"); }catch(e){ log(e.message,"err"); } await disconnect(true); await saveSessionLog(); };
@@ -461,6 +518,7 @@ document.getElementById("bUsb").onclick =function(){ if(!T.busy) usbUpdateRoutin
 document.getElementById("bAdb1").onclick=function(){ if(!T.busy) adbRoutine("01").catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bOff").onclick =function(){ if(!T.busy) rollback().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 document.getElementById("bVin").onclick =function(){ if(!T.busy) vin().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
+document.getElementById("bDid").onclick =function(){ if(!T.busy) didRecon().catch(function(e){ log("ОШИБКА: "+e.message,"err"); }); };
 </script>
 </body>
 </html>
