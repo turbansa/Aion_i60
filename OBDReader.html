@@ -32,6 +32,7 @@ button:disabled { opacity:0.4; }
   <button id="bDid3" class="danger" disabled>DID Full</button>
 </div>
 <div class="row">
+  <button id="bFrnd" class="danger" disabled>UserFriendly</button>
   <button id="bFull" class="danger" disabled>AnalizeFull</button>
   <button id="bWide" class="danger" disabled>Срез шины</button>
 </div>
@@ -43,11 +44,11 @@ button:disabled { opacity:0.4; }
 <div class="row">
  <small>Только чтение: 14 (Clear DTC) здесь нет и не будет без бэкапа 19 02. Машина на «P», зажигание ON.
  DTC = 03/07/0A + 19 02/19 0A · Deep = расширенная сессия + снапшоты · Mode 09 = VIN/CalID/CVN ·
- DID Full = все DID адресно (5 ЭКУ, вкл. ГУ) · AnalizeFull = всё одним прогоном ·
+ UserFriendly = VIN/SN/версии по-человечески · DID Full = все DID адресно (5 ЭКУ, вкл. ГУ) · AnalizeFull = всё одним прогоном ·
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-13 · DID Full: +PKI-блок ГУ подтверждён (0E02–0E05, 1052=домен, 1053=порт, Tencent Cloud) + 1202=метка времени сеанса на ГУ + hunt-соседи 0E/10/12/AE06–AE39"
+const BUILD = "obdreader-14 · кнопка UserFriendly: VIN, заводской SN ГУ (F18C), версии прошивок (F195/F189/F17F), даты и part-номера — финальные человекочитаемые данные без hex"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -580,6 +581,85 @@ async function didScanFull(){
   log("$$$ DID Full завершён: всего "+total+" полных ответов. Ничего не писалось.","ok");
   log("Эталон для README: полные VIN/SN (multi-frame), boot-ID, part-номера, даты F199, PKI/BT/WiFi/GPS-блоки.","ok"); }
 
+/* ===== UserFriendly (obdreader-14): финальные человекочитаемые данные без hex =====
+   Короткий прогон по 5 ЭКУ: VIN, заводской SN ГУ, версии прошивок, даты, part-номера.
+   Wake-first: та же адресация, что в DID Full (ATSH/ATFCSH/ATCRA/ATFCSD + адресный 10 03).
+   Только чтение 22 xx. */
+var FR_LIST=[ /* [DID, человекочитаемое имя] */
+  ["F190","VIN"],
+  ["F18C","заводской SN / UUID"],
+  ["F189","версия ПО (SW)"],
+  ["F17F","версия железа (HW)"],
+  ["F195","строка прошивки"],
+  ["F199","дата прошивки"],
+  ["F187","part-номер"],
+  ["F180","boot-версия"],
+  ["F181","версия приложения"],
+  ["F1B2","версия калибровок"],
+  ["F18A","supplier-метка"],
+  ["F101","DCID"],
+  ["F103","option code"]];
+function frClean(val){ /* FF-добивки обрезать, пустое/мусор — прочерк */
+  var v=hexToAscii(val.replace(/(FF)+$/,"")).replace(/^[\u00b7\.]+/,"").replace(/[\u00b7\.]+$/,"").trim();
+  return v? v : "—"; }
+async function friendlyScan(){
+  log("=== UserFriendly: VIN, SN, версии прошивок — 5 ЭКУ × 13 DID (~3–5 мин). Только чтение.","tx");
+  log("⚠️ Машина на «P», зажигание ON. Ничего не пишется.","warn");
+  var report={}, total=0;
+  for(var e=0;e<FULL_ECUS.length;e++){
+    var req=FULL_ECUS[e][0], hdr=FULL_ECUS[e][1], who=FULL_ECUS[e][2], vals={};
+    log("--- "+hdr+" · "+who,"tx");
+    try{
+      await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); await at("ATCRA"+hdr,2000);
+      await at("ATFCSD"+(hdr==="7AB"?"300014":"300000"),2000);
+      var cur=null, gf=await udsAll("22F186",2500,true,"620186");
+      for(var hf in gf){ if(hf!=="__info" && gf[hf].substr(0,6)==="620186") cur=gf[hf].substr(6,2); }
+      if(cur!=="03"){ log("  · ЭКУ не в расширенной сессии — адресный 10 03","tx");
+        try{ await udsAll("1003",3000,false,"5003"); }catch(_){ } }
+      for(var n=0;n<FR_LIST.length;n++){
+        var did=FR_LIST[n][0];
+        var g=await udsAll("22"+did,2500,true);
+        for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did){
+          vals[did]=g[h].substr(6); total++;
+          log("  "+FR_LIST[n][1]+": "+frClean(vals[did]),"ok"); } }
+      }
+      report[hdr]={who:who,vals:vals};
+      log("--- "+hdr+": получено "+Object.keys(vals).length+" полей","ok");
+    } catch(err){ log("  "+hdr+": ошибка — "+err.message,"err"); }
+    try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}
+    try{ await at("ATFCSD300000",2000); }catch(_){}
+  }
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
+  /* ===== финальная сводка по-человечески ===== */
+  log("","ok");
+  log("═══ СВОДКА ПО АВТОМОБИЛЮ (read-only, UDS 22 xx) ═══","ok");
+  var vin=(report["7EA"]&&report["7EA"].vals["F190"])||(report["7EB"]&&report["7EB"].vals["F190"])||(report["7AB"]&&report["7AB"].vals["F190"]);
+  log("🚗 Автомобиль","ok");
+  if(vin){ var vs=frClean(vin); if(vs.length===17) log("   VIN: "+vs,"ok");
+           else log("   VIN: "+vs+" (⚠️ длина "+vs.length+", ждали 17)","warn"); }
+  else log("   VIN: — (ни один ЭКУ не ответил на F190)","warn");
+  log("🖥 ГУ (головное устройство)","ok");
+  var hu=report["7AB"]&&report["7AB"].vals;
+  if(hu){
+    if(hu["F195"]) log("   Прошивка (F195): "+frClean(hu["F195"]),"ok");
+    if(hu["F189"]) log("   Версия ПО (SW): "+frClean(hu["F189"]),"ok");
+    if(hu["F17F"]) log("   Версия железа (HW): "+frClean(hu["F17F"]),"ok");
+    if(hu["F18C"]) log("   Заводской SN: "+frClean(hu["F18C"]),"ok");
+    if(hu["F199"]) log("   Дата прошивки: "+frClean(hu["F199"]),"ok");
+    if(hu["F103"]) log("   Option code: "+frClean(hu["F103"]),"ok");
+  } else log("   — ГУ не ответило (зажигание ON? соединение активно?)","warn");
+  log("🔧 Блоки шасси/силовой","ok");
+  var shortDids=["F189","F17F","F187","F195","F199"], shortNames={"F189":"SW","F17F":"HW","F187":"part","F195":"F195","F199":"дата"};
+  for(var e2=0;e2<FULL_ECUS.length;e2++){
+    var hdr2=FULL_ECUS[e2][1], r=report[hdr2], parts=[];
+    if(r){ for(var d2=0;d2<shortDids.length;d2++){
+            var did2=shortDids[d2];
+            if(r.vals[did2]) parts.push(shortNames[did2]+"="+frClean(r.vals[did2])); } }
+    log("   ["+hdr2+"] "+FULL_ECUS[e2][2]+": "+(parts.length?parts.join(" · "):"—"),"ok");
+  }
+  log("$$$ UserFriendly завершён: "+total+" полей. Ничего не писалось.","ok");
+  log("Полные сырые строки — кнопками «DID Full» / «AnalizeFull».","ok"); }
+
 /* ===== сохранение лога ===== */
 function localStamp(){ var d=new Date(),p=function(n){ return ("0"+n).slice(-2); };
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"-"+p(d.getHours())+"-"+p(d.getMinutes())+"-"+p(d.getSeconds()); } /* локальное время, не UTC */
@@ -597,7 +677,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bDeep","bDtc","bMod9","bDid3","bFull","bWide","bSleep","bDisc"])
+function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bFull","bWide","bSleep","bDisc"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -657,6 +737,7 @@ document.getElementById("bDeep").onclick=opWrap(dtcDeep);
 document.getElementById("bDtc").onclick=opWrap(dtcFull);
 document.getElementById("bMod9").onclick=opWrap(mode09);
 document.getElementById("bDid3").onclick=opWrap(didScanFull);
+document.getElementById("bFrnd").onclick=opWrap(friendlyScan);
 document.getElementById("bFull").onclick=opWrap(analizeFull);
 document.getElementById("bWide").onclick=opWrap(busWide);
 document.getElementById("bSleep").onclick=opWrap(sleepAll);
