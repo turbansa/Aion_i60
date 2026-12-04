@@ -31,7 +31,6 @@ button:disabled { opacity:0.4; }
   <button id="bMod9" class="danger" disabled>Mode 09</button>
   <button id="bDid3" class="danger" disabled>DID Full</button>
   <button id="bHunt" class="danger" disabled>DID Hunt</button>
-  <button id="bPki" class="danger" disabled>PKI Sweep</button>
 </div>
 <div class="row">
   <button id="bFrnd" class="danger" disabled>UserFriendly</button>
@@ -50,7 +49,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-16 · DID Hunt (пул-2 из diag HAL) + PKI Sweep: расширенное чтение PKI-кластера ГУ — 0E00–0E0F + 1050–105F + 1200–120F (48 проб, только 22 xx)"
+const BUILD = "obdreader-16 · DID Full: + фаза 3 — PKI-свип neighborhood подтверждённого PKI-кластера ГУ (0E00–0E0F + 1050–105F + 1200–120F, только 22 xx)"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -583,7 +582,18 @@ async function didScanFull(){
             var vx=gx[hx2].substr(6);
             log("  22 "+xd+" — "+xn+" → "+vx+" · ASCII: "+hexToAscii(vx)+didLabel(xd,vx),"ok"); } }
         }
-        log("--- "+hdr+": итого "+mine.length+" DID (обе фазы)","ok");
+        if(hdr==="7AB" && PKI_SWEEP.length){
+          log("  · фаза 3: PKI-свип "+PKI_SWEEP.length+" DID (neighborhood 0E02–05/1052–1053/1202)","tx");
+          for(var k=0;k<PKI_SWEEP.length;k++){
+            var kd=PKI_SWEEP[k][0], kn=PKI_SWEEP[k][1];
+            var gk=await udsAll("22"+kd,2500,true);
+            for(var hk in gk){ if(hk!=="__info" && gk[hk].substr(0,6)==="62"+kd){
+              mine.push(kd); total++;
+              var vk=gk[hk].substr(6);
+              log("  22 "+kd+" — "+kn+" → "+vk+" · ASCII: "+hexToAscii(vk),"ok"); } }
+          }
+        }
+        log("--- "+hdr+": итого "+mine.length+" DID (все фазы)","ok");
       }
     } catch(err){ log("  "+hdr+": ошибка — "+err.message+"; перехожу к следующему ЭКУ","err"); }
     try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}   /* снять адресный фильтр + жёстко вернуть CF/CM */
@@ -609,18 +619,20 @@ var HUNT_LIST=[
   ["AE07","дисплей IVI: сосед AE-блока (контроль: в HAL нет)"],
   ["AE08","дисплей IVI: сосед AE-блока (контроль: в HAL нет)"]];
 
-/* ===== PKI Sweep (obdreader-16): расширенное чтение PKI-кластера ГУ =====
+/* ===== PKI-свип (obdreader-16): фаза 3 кнопки DID Full, только ГУ 7AB =====
    Подтверждено obdreader-13: 0E02–0E05 (статусы сертификата), 1052/1053
-   (домен/IP сервера + порт — пользователь видел IP и порт в прошлом прогоне),
+   (домен/IP сервера + порт — пользователь видел IP и порт в прогоне),
    1202 (метка времени сеанса). Свип покрывает весь neighborhood:
-   0E00–0E0F, 1050–105F, 1200–120F — 48 проб, только чтение 22 xx, ГУ 7AB. */
+   0E00–0E0F, 1050–105F, 1200–120F, только чтение 22 xx.
+   Дубли DID_EXT отфильтрованы — фаза 2 их уже прочитала. */
 var PKI_SWEEP=([
   ["0E0","PKI 0E-блок: сертификаты (0E02–05 подтверждены)"],
   ["105","PKI 10-блок: сервер (1052=домен/IP, 1053=порт подтверждены)"],
   ["120","PKI 12-блок: метки (1202=время сеанса подтверждено)"]
 ].map(function(r){
   var a=[]; for(var i=0;i<16;i++) a.push([r[0]+i.toString(16).toUpperCase(), r[1]+" — свип "+r[0]+i.toString(16).toUpperCase()]);
-  return a; })).reduce(function(x,y){ return x.concat(y); },[]);
+  return a; })).reduce(function(x,y){ return x.concat(y); },[])
+  .filter(function(p){ return !DID_EXT.some(function(d){ return d[0]===p[0]; }); });
 async function didHunt(list,label){
   list=list||HUNT_LIST; label=label||"пул-2 из diag HAL (dtbocfg) + контроли";
   log("=== DID Hunt: ГУ 7AB, "+label+". Только чтение 22 xx.","tx");
@@ -746,7 +758,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bHunt","bPki","bFull","bWide","bSleep","bDisc"])
+function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bHunt","bFull","bWide","bSleep","bDisc"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -806,8 +818,7 @@ document.getElementById("bDeep").onclick=opWrap(dtcDeep);
 document.getElementById("bDtc").onclick=opWrap(dtcFull);
 document.getElementById("bMod9").onclick=opWrap(mode09);
 document.getElementById("bDid3").onclick=opWrap(didScanFull);
-document.getElementById("bHunt").onclick=opWrap(function(){ return didHunt(HUNT_LIST); });
-document.getElementById("bPki").onclick=opWrap(function(){ return didHunt(PKI_SWEEP,"PKI Sweep: 0E00–0E0F + 1050–105F + 1200–120F (48 проб)"); });
+document.getElementById("bHunt").onclick=opWrap(didHunt);
 document.getElementById("bFrnd").onclick=opWrap(friendlyScan);
 document.getElementById("bFull").onclick=opWrap(analizeFull);
 document.getElementById("bWide").onclick=opWrap(busWide);
