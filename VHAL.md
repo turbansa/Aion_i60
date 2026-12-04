@@ -8,9 +8,11 @@
 `.gnu_debugdata` декодируется штатно (xz → symtab, **842 функции** — тот же метод, что для diag HAL).
 Полный список пропов: **[vhal_props.csv](vhal_props.csv)** (prop_id, число вхождений, адреса в файле).
 
-Важно: сервис-обёртка — это HIDL-менеджер (`VehicleHalManager`, `VehicleHalServer`,
-`CustomConn`/soaadapter). Реализация пропов (чтение CAN, обработка) — в `libsensevehicle.so`
-(12,9 МБ, ещё не разобран), но **литералы всех propId видны уже здесь**.
+Важно: сервис содержит реализацию (не только HIDL-обёртку): symtab показывает
+`impl::CustomConn` (мост на `vendor.gxatek.hardware.soaadapter.so`, HIDL soahal V1_0) и
+`impl::McuComm::mcuUpdate2LibMcu` (связь с MCU платы через `libmcu.so`).
+Литералы всех propId видны уже здесь; семантика сигналов — в связке
+vehicle-service + soaadapter + libmcu (сами библиотеки ещё не разобраны).
 
 ## Как устроены propId
 
@@ -105,8 +107,9 @@ HAL-вызовом, доступ к нему появится вместе с л
 
 ## Чего в этом документе нет (честно)
 
-- Семантики 2600+ «сигнальных» пропов (`0x2140xxxx` и др.) — она в `libsensevehicle.so`;
-  извлечём таблицу, когда файл будет разобран.
+- Семантики 2600+ «сигнальных» пропов (`0x2140xxxx` и др.) — она в связке
+  vehicle-service (CustomConn/McuComm) + `vendor.gxatek.hardware.soaadapter.so` + `libmcu.so`;
+  извлечём, когда эти два файла будут разобраны.
 - Проверки чётных пропов `5A–66` как response-канала.
 - Любых GUID'ов по VIN/серийникам — по этике проекта их здесь нет и не будет.
 
