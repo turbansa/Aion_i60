@@ -12,7 +12,9 @@
 `impl::CustomConn` (мост на `vendor.gxatek.hardware.soaadapter.so`, HIDL soahal V1_0) и
 `impl::McuComm::mcuUpdate2LibMcu` (связь с MCU платы через `libmcu.so`).
 Литералы всех propId видны уже здесь; семантика сигналов — в связке
-vehicle-service + soaadapter + libmcu (сами библиотеки ещё не разобраны).
+vehicle-service + soaadapter + libmcu. Обе библиотеки-компаньона уже разобраны —
+см. раздел «Два транспорта под VHAL»: под VHAL лежат **два независимых канала**
+до машины — CAN (SPI↔MCU-процесс) и Ethernet SOME/IP (SOA-сервисы).
 
 ## Как устроены propId
 
@@ -58,6 +60,53 @@ vehicle-service + soaadapter + libmcu (сами библиотеки ещё не
 
 Соседние подблоки `0x217031xx` (51) и `0x217032xx` (118) — скорее всего тот же мост
 для других шин/ЭБУ (enet, DoIP, прочие линейки) — кандидат на разбор после libsensevehicle.so.
+
+## Два транспорта под VHAL (разобрано)
+
+### 1. CAN — через MCU-процесс платы (`impl::McuComm` → `libmcu.so`)
+
+- symtab vehicle-service: `McuComm::start/read/write/sendMessageAsGetAll/mcuUpdate2LibMcu`,
+  строки логов `Starting mcu connection`, `Connection terminated on pipe %d` (fd-based связь
+  с потоком библиотеки), `heartbeat send to mcu`.
+- `libmcu.so` (stripped, ~25 КБ; экспорт `mcuInit/mcuRead/mcuWrite/mcuTerm/mcuUpdate`):
+  транспорт — **SPI `/dev/spidev0.0`** (`spi_drv_exchange`, `linkSPIInit`, `spi_req_init`,
+  `comm_gpio`), поверх — надёжный PDU-протокол: SYNC-хэндшейк (`send_rd/send_wr/ack`,
+  `lost sync` → `resend SYNC`), CRC, счётчики `nRecv/nSend/CRCWrong/sPDU/rPDU/sOver/resend/rDup/rOver/rLarge/queryW/waitW`.
+- Отдельный режим `mcuUpdate` — заливка прошивки самого MCU-процесса
+  (`MCU firmware is not present!!`, binSize). **Для нас вне рамок** — обновление
+  прошивки MCU не трогаем (этика).
+- Следствие: диаг-мост `0x217033xx` и CAN-сигналы `0x2140xxxx` физически уходят с ГУ на
+  HS-CAN через SPI↔MCU; UDS-логика диагностики живёт в связке vehicle-service + MCU.
+
+### 2. Ethernet SOME/IP — SOA-сервисы (`impl::CustomConn` → `vendor.gxatek.hardware.soaadapter.so`)
+
+- soaadapter = HIDL `soahal V1_0`: `SoaInit::findService`, `SoaConnector::read(int,int)` /
+  `write(const VehiclePropValue&)`, `registerSoaMessageCallback` / `registerSoaListener`,
+  `InterSoaCommCallback` (+`NoFilterPropConfig`). Под ним — AUTOSAR Adaptive
+  (`ara::Runtime`) со стеком Kotei: `libktsomeip.kotei.so`, `libktCommunication.kotei.so`.
+- Это мост VHAL ↔ сервис-ориентированные сервисы машины по enet (SOME/IP).
+  В коде — **173 именованных сигнала/запроса**: `AVM_*` (камера 360: траектория,
+  прозрачное шасси, радары), `CABIN_*` (двери, стёкла, люк, шторки, свет), `SEAT_*`
+  (массаж/память/положения), `HVAC_*`, `ACCOUNT_*` (FaceID/NFC-статусы),
+  `ASSIST_DRIVE_*`, `NDA_*`, `NEW_ENG_BOOK_CHRG_*` (планирование зарядки),
+  `ACU_*`, `ADAS_*`, `GNSS_*`, плюс `CCUVersionJsonReq` (JSON-версии CCU).
+- SOME/IP-сервисы: `RCServiceForIDC` (`vOffHandChargeSt`, `vRCEnableDisable`,
+  `vAutoChargeEndType`, `vRCAutoChargeConfig` — удалённое управление зарядкой),
+  `HornStatusService`, `PS_LightShowService`, `PS_IALFollowMusicService`,
+  `VersionInformation`.
+- Следствие: enet-шина живая и штатно доступна ГУ (SOME/IP). Для нас — по-прежнему
+  только чтение.
+
+### Итоговая схема
+
+```
+OBD-разъём → uds_impl (CAN/DoIP + OTA file transfer)
+diag HAL ──► VHAL set(0x217033xx)
+                 │
+         vehicle-service
+         ├─ McuComm → libmcu.so → SPI /dev/spidev0.0 → MCU платы → CAN (HS-CAN 6/14)
+         └─ CustomConn → soaadapter → ara::Runtime (SOME/IP, Kotei) → enet-сервисы (SOA)
+```
 
 ## Как вызывать
 
@@ -107,9 +156,9 @@ HAL-вызовом, доступ к нему появится вместе с л
 
 ## Чего в этом документе нет (честно)
 
-- Семантики 2600+ «сигнальных» пропов (`0x2140xxxx` и др.) — она в связке
-  vehicle-service (CustomConn/McuComm) + `vendor.gxatek.hardware.soaadapter.so` + `libmcu.so`;
-  извлечём, когда эти два файла будут разобраны.
+- Семантики большинства «сигнальных» пропов `0x2140xxxx` (1069 шт.) — она формируется
+  в связке vehicle-service (CustomConn/McuComm) + soaadapter + libmcu + конфигурация
+  MCU/vendor; SOA-сервисы enet названы (см. выше), CAN-сигналы — пока без имён.
 - Проверки чётных пропов `5A–66` как response-канала.
 - Любых GUID'ов по VIN/серийникам — по этике проекта их здесь нет и не будет.
 
