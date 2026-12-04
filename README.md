@@ -130,7 +130,8 @@ OTA-пакеты — `S001/S002/S003…`. Срез 2603 снят 01.12.2026 те
 
 ## VHAL: полный property-каталог (2650 vendor-пропов)
 
-Каталог извлечён статически из `vehicle-service` (в корне репо): кластер CAN-сигналов
+Каталог извлечён статическим разбором прошивки ГУ (компонент `android.hardware.automotive.vehicle@2.0-service`):
+кластер CAN-сигналов
 `0x2140xxxx` (1069), диаг-мост `0x217031xx–0x217033xx` (258, SID/DID-прокси — рабочий канал
 OBDReader), питание USB-портов `0x21410d0e` (SetUsbPower/GetUsbPower в usbext-HAL) и др.
 Полный список (с access-масками READ/WRITE/RW для 1513 пропов): [vhal_props.csv](vhal_props.csv) ·

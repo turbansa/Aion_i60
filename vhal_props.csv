@@ -1,4 +1,4 @@
-# VHAL vendor-props, статически извлечено из vehicle-service (android.hardware.automotive.vehicle@2.0-service, md5 2a65dedc79126e10e7cf4d16b6a57f98)
+# VHAL vendor-props: статический скан прошивочного компонента android.hardware.automotive.vehicle@2.0-service (GU, vendor)
 # prop_id_hex,occurrences,first_file_offsets(LE u32),access(READ/WRITE/RW)
 0x21000000,14,0x1585 0x1dfcd 0x1dfed 0x1e05d,
 0x21000003,5,0x23f9 0x2561 0x2819 0x2939,

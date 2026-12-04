@@ -3,9 +3,9 @@
 Документ фиксирует property-каталог VHAL-службы — то, что раньше было гипотезой
 «1600+ property-строк», теперь извлечено и посчитано: **2650 уникальных vendor-пропов**.
 
-Источник: `vehicle-service` в корне репо = `android.hardware.automotive.vehicle@2.0-service`
-(stripped ELF aarch64, md5 `2a65dedc79126e10e7cf4d16b6a57f98`, 1 143 256 байт).
-`.gnu_debugdata` декодируется штатно (xz → symtab, **842 функции** — тот же метод, что для diag HAL).
+Источник: статический разбор прошивочного компонента ГУ
+`android.hardware.automotive.vehicle@2.0-service` (vendor-раздел, stripped ELF aarch64).
+`.gnu_debugdata` декодируется штатно (xz → symtab, **842 функции**).
 Полный список пропов: **[vhal_props.csv](vhal_props.csv)** (prop_id, число вхождений, адреса в файле).
 
 Важно: сервис содержит реализацию (не только HIDL-обёртку): symtab показывает
