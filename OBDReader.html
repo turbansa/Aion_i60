@@ -30,6 +30,7 @@ button:disabled { opacity:0.4; }
   <button id="bDtc" class="danger" disabled>DTC</button>
   <button id="bMod9" class="danger" disabled>Mode 09</button>
   <button id="bDid3" class="danger" disabled>DID Full</button>
+  <button id="bHunt" class="danger" disabled>DID Hunt</button>
 </div>
 <div class="row">
   <button id="bFrnd" class="danger" disabled>UserFriendly</button>
@@ -48,7 +49,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-14 · кнопка UserFriendly: VIN, заводской SN ГУ (F18C), версии прошивок (F195/F189/F17F), даты и part-номера — финальные человекочитаемые данные без hex"
+const BUILD = "obdreader-15 · DID Hunt: пул-2 из дизасма diag HAL — dtbocfg-семейство (0306/0406/0B04/0C04), AE06–08 помечены как отсутствующие в HAL; только чтение 22 xx"
 
 /* ===== лог ===== */
 var SESS_LOG = [];
@@ -332,9 +333,12 @@ var DID_EXT=[ /* [DID, имя] */
   ["1055","PKI: сосед 10-блока (?)"],
   ["1056","PKI: сосед 10-блока (?)"],
   ["1057","PKI: сосед 10-блока (?)"],
-  ["AE06","дисплей IVI: сосед AE-блока (sysfs ts_did) (?)"],
-  ["AE07","дисплей IVI: сосед AE-блока (?)"],
-  ["AE08","дисплей IVI: сосед AE-блока (?)"],
+  /* --- AE-семейство в diag HAL закрыто: обработчики только AE00–AE05 и AE3A
+     (7 функций-соседей по 0x44–0x54 байт, дизasm). AE06–08 ГУ может отдать только
+     своим приложением — иначе NRC 0x31. Оставляем как негативный контроль. --- */
+  ["AE06","дисплей IVI: сосед AE-блока (sysfs ts_did); в diag HAL обработчика нет (?)"],
+  ["AE07","дисплей IVI: сосед AE-блока; в diag HAL обработчика нет (?)"],
+  ["AE08","дисплей IVI: сосед AE-блока; в diag HAL обработчика нет (?)"],
   ["FD30","громкость аудио"],
   ["FD40","частота AM/FM-тюнера"],
   ["FD50","MAC-адрес Bluetooth"],
@@ -381,7 +385,14 @@ var DID_EXT=[ /* [DID, имя] */
   ["80A3","12NC-серийник"],
   ["80A4","дата производства"],
   ["80A5","версия железа HOST (ГУ)"],
-  ["80A6","BT-адрес (дубль FD50?)"]];
+  ["80A6","BT-адрес (дубль FD50?)"],
+  /* --- hunt пул-2: dtbocfg-семейство из дизасма diag HAL (setDtboCfg, 0x21ef4) ---
+     Подтверждена обработка значений 0102/0306/0406/0B04/0C04 → цифры конфига
+     в /vehicledtbocfg/dtbocfg.txt (запись 2E-путём; мы читаем только 22, NFR=норма). */
+  ["0306","DTBO-конфигурация: dtbocfg→03 (HAL setDtboCfg) (?)"],
+  ["0406","DTBO-конфигурация: dtbocfg→04 (HAL setDtboCfg) (?)"],
+  ["0B04","DTBO-конфигурация: dtbocfg→01 (HAL setDtboCfg) (?)"],
+  ["0C04","DTBO-конфигурация: dtbocfg→02 (HAL setDtboCfg) (?)"]];
 
 /* ===== Срез шины: осознанное «вскрытие» — весь диагностический диапазон 7xx =====
    Технику нашли случайно 02.12 (флуд 18:59:22/19:01:45): broadcast + ослабленный фильтр
@@ -581,6 +592,49 @@ async function didScanFull(){
   log("$$$ DID Full завершён: всего "+total+" полных ответов. Ничего не писалось.","ok");
   log("Эталон для README: полные VIN/SN (multi-frame), boot-ID, part-номера, даты F199, PKI/BT/WiFi/GPS-блоки.","ok"); }
 
+/* ===== DID Hunt (obdreader-15): прицельная охота по пулу из дизасма diag HAL =====
+   Только ГУ 7AB (запросы 72B), только чтение 22 xx, короткий прогон (~1 мин).
+   Пул-2: dtbocfg-семейство 0306/0406/0B04/0C04 (HAL setDtboCfg; подтверждена запись,
+   читаем только 22) + 0102 как положительный контроль семейства.
+   Негативный контроль: AE06–AE08 — в HAL обработчиков нет (AE00–05, AE3A — есть). */
+var HUNT_LIST=[
+  ["0102","конфигурация автомобиля (положительный контроль семейства dtbocfg)"],
+  ["0306","DTBO-конфигурация: dtbocfg→03 (HAL setDtboCfg)"],
+  ["0406","DTBO-конфигурация: dtbocfg→04 (HAL setDtboCfg)"],
+  ["0B04","DTBO-конфигурация: dtbocfg→01 (HAL setDtboCfg)"],
+  ["0C04","DTBO-конфигурация: dtbocfg→02 (HAL setDtboCfg)"],
+  ["0E06","PKI: сосед 0E-блока (контроль: в HAL нет)"],
+  ["AE06","дисплей IVI: сосед AE-блока (контроль: в HAL нет)"],
+  ["AE07","дисплей IVI: сосед AE-блока (контроль: в HAL нет)"],
+  ["AE08","дисплей IVI: сосед AE-блока (контроль: в HAL нет)"]];
+async function didHunt(){
+  log("=== DID Hunt: ГУ 7AB, пул-2 из diag HAL (dtbocfg) + контроли. Только чтение 22 xx.","tx");
+  log("⚠️ Машина на «P», зажигание ON. 2E не используется — ничего не пишется.","warn");
+  var req="72B", hdr="7AB", found=0;
+  try{
+    await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); await at("ATCRA"+hdr,2000);
+    await at("ATFCSD300014",2000);
+    var cur=null, gf=await udsAll("22F186",2500,true,"620186");
+    for(var hf in gf){ if(hf!=="__info" && gf[hf].substr(0,6)==="620186") cur=gf[hf].substr(6,2); }
+    if(cur!=="03"){ log("  · ГУ не в расширенной сессии — адресный 10 03","tx");
+      try{ await udsAll("1003",3000,false,"5003"); }catch(_){ } }
+    for(var n=0;n<HUNT_LIST.length;n++){
+      var did=HUNT_LIST[n][0], nm=HUNT_LIST[n][1];
+      var g=await udsAll("22"+did,2500,true);
+      var got=false;
+      for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did){
+        got=true; found++;
+        var val=g[h].substr(6);
+        log("  22 "+did+" — "+nm+" → "+val+" · ASCII: "+hexToAscii(val)+didLabel(did,val),"ok"); } }
+      if(!got) log("  22 "+did+" — "+nm+": NFR (ответа нет)","warn");
+    }
+    log("$$$ DID Hunt завершён: ответили "+found+"/"+HUNT_LIST.length+". Ничего не писалось.","ok");
+  } catch(err){ log("ошибка — "+err.message,"err"); }
+  try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}   /* снять адресный фильтр + вернуть CF/CM */
+  try{ await at("ATFCSD300000",2000); }catch(_){}                 /* вернуть FC SD по умолчанию */
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
+}
+
 /* ===== UserFriendly (obdreader-14): финальные человекочитаемые данные без hex =====
    Короткий прогон по 5 ЭКУ: VIN, заводской SN ГУ, версии прошивок, даты, part-номера.
    Wake-first: та же адресация, что в DID Full (ATSH/ATFCSH/ATCRA/ATFCSD + адресный 10 03).
@@ -677,7 +731,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bFull","bWide","bSleep","bDisc"])
+function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bHunt","bFull","bWide","bSleep","bDisc"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -737,6 +791,7 @@ document.getElementById("bDeep").onclick=opWrap(dtcDeep);
 document.getElementById("bDtc").onclick=opWrap(dtcFull);
 document.getElementById("bMod9").onclick=opWrap(mode09);
 document.getElementById("bDid3").onclick=opWrap(didScanFull);
+document.getElementById("bHunt").onclick=opWrap(didHunt);
 document.getElementById("bFrnd").onclick=opWrap(friendlyScan);
 document.getElementById("bFull").onclick=opWrap(analizeFull);
 document.getElementById("bWide").onclick=opWrap(busWide);
