@@ -30,6 +30,21 @@
   Имена свойств в бинарнике отсутствуют (stripped) — семантика восстанавливается по перекрёстным
   ссылкам (diag HAL, логи HMI, известные номера вида 561001373).
 
+### Идентифицированные свойства (по коду diag HAL, дизасм)
+
+| Проп | Доступ | Назначение | Доказательство |
+|---|---|---|---|
+| `0x21410D0E` | WRITE (type 0x41) | **FtFailsafe** — состояние USB/TF-failsafe | `UsbTfFailSafe::writeFailSafeProp` пишет через `IVehicle::set` пару `[0, state]`, лог `"%s set FtFailsafe ok/fail"`; `isHostMode` читает `/proc/fc000000.usb/mode` (dwc3) |
+| `0x2170233F` | WRITE | **Приёмник DTC-событий** (CAN→VHAL) | `DiagVhalProxy::reportDTC` пишет через `IVehicle::set` ту же пару |
+| `0x2170335A…0x21703366` (7 шт., шаг 2) | READ | **CAN-видимое подмножество** — пропы, за которыми следит diag HAL и отчитывается в CAN (`reportDID`) | вектор из 7 ID копируется в `DiagVhalProxy::C1/C2` (28 байт с `0x11bc0`) |
+
+По **usb0 и ADB-WiFi**: в обоих бинарниках `usb0` не встречается ни разу (ни строк, ни пропов,
+ни узлов) — diag HAL знает только `scos.adb.usb1`, `/storage/usb1`, контроллер dwc3 `fc000000.usb`
+и GMAC `fe1b0000.ethernet` (PHY-рутины без пропов). `scos.adb.usb0` — системный проп Android-слоя
+(пишет KitchenSink DebugFragment), в VHAL-таблице его нет. Переключателя ADB-over-TCP
+(`service.adb.tcp.port`, порт 5555) в этих бинарниках тоже нет — он в scos-демоне/KitchenSink,
+которых пока нет в репозитории.
+
 ## Адресация UDS на шине T51 (факты 02.12)
 
 - **Законодательный канал:** запросы `7DF` (functional) → ответы `7EA/7EB/7EC/7EE` (11 bit, 500k).
