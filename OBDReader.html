@@ -43,13 +43,15 @@ button:disabled { opacity:0.4; }
 </div>
 <div id="log"></div>
 <div class="row">
+ <small id="ver" style="display:block;margin-bottom:6px;color:#e33;font-weight:bold"></small>
  <small>Только чтение: 14 (Clear DTC) здесь нет и не будет без бэкапа 19 02. Машина на «P», зажигание ON.
  DTC = 03/07/0A + 19 02/19 0A · Deep = расширенная сессия + снапшоты · Mode 09 = VIN/CalID/CVN ·
  UserFriendly = VIN/SN/версии по-человечески · DID Full = все DID адресно (5 ЭКУ, вкл. ГУ) · AnalizeFull = всё одним прогоном ·
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-16 · DID Full: + фаза 3 — PKI-свип neighborhood подтверждённого PKI-кластера ГУ (0E00–0E0F + 1050–105F + 1200–120F, только 22 xx)"
+const BUILD = "obdreader-17 · DID Full: фаза 3 — PKI-свип neighborhood PKI-кластера ГУ (0E00–0E0F + 1050–105F + 1200–120F, только 22 xx) · версия страницы показывается под окном лога"
+document.getElementById("ver").textContent = "версия страницы: " + BUILD + " — если тут старая версия, обнови страничку (Ctrl+F5)";
 
 /* ===== лог ===== */
 var SESS_LOG = [];
