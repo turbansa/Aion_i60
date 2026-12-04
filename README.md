@@ -19,6 +19,16 @@
   Лог → `OBDReader_log_<дата>.txt` (локальное время).
 - **Ветка `vibe/doip-tool-6485bd` (draft PR):** отдельный DoIP-инструмент (ENET-переходник) —
   `doip.py` / `doip_app.py` / `doip.html`.
+- **Таблица свойств VHAL (`docs/vhal_props.csv`):** 1677 свойств, извлечённых из `vehicle-service`
+  (VHAL v2.0 gxatek, таблица `prop_id + access` в `.rodata`). Скрипт-экстрактор — `tools/extract_vhal_props.py`.
+  Состав: 1573 VENDOR + 102 SYSTEM + 2 прочих; доступ READ 819 / WRITE 432 / READ_WRITE 424 / UNDEFINED 1;
+  area GLOBAL 1593, SEAT 51, ZONE 17, DOOR 13, MIRROR 1; типы INT32 1154, MIXED 301, FLOAT 86,
+  нестандартные type-байты gxatek (0x41/0x51/0x61/0xE0…) 97. Контрольные точки: `0x2170339D`
+  (561001373, USB_Update → UsbUpdateHMI) — в таблице; все 9 пропов diag-кластера
+  `vendor.gxatek.hardware.diag@1.0-impl.so` (`0x2170233F`, `0x21410D0E`, массив `0x2170335A…0x21703366`
+  с шагом 2 — кандидаты на мост DID→VHAL в `DiagVhalProxy::getDidInfo/reportDID`) — в таблице.
+  Имена свойств в бинарнике отсутствуют (stripped) — семантика восстанавливается по перекрёстным
+  ссылкам (diag HAL, логи HMI, известные номера вида 561001373).
 
 ## Адресация UDS на шине T51 (факты 02.12)
 
