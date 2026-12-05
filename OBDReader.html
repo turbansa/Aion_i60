@@ -26,17 +26,18 @@ button:disabled { opacity:0.4; }
   <button id="bLog">Сохранить лог (txt)</button>
 </div>
 <div class="row">
-  <button id="bDeep" class="danger" disabled>Deep</button>
-  <button id="bDtc" class="danger" disabled>DTC</button>
+  <button id="bDeep" class="danger" disabled style="display:none">Deep</button>
+  <button id="bDtc" class="danger" disabled>DTC (Ошибки)</button>
   <button id="bMod9" class="danger" disabled>Mode 09</button>
   <button id="bDid3" class="danger" disabled>DID Full</button>
-  <button id="bHunt" class="danger" disabled>DID Hunt</button>
-  <button id="bCfg" class="danger" disabled>Read Config</button>
+  <button id="bCensus" class="danger" disabled>Опрос шины</button>
+  <button id="bHunt" class="danger" disabled style="display:none">DID Hunt</button>
+  <button id="bCfg" class="danger" disabled style="display:none">Read Config</button>
 </div>
 <div class="row">
-  <button id="bFrnd" class="danger" disabled>UserFriendly</button>
-  <button id="bFull" class="danger" disabled>AnalizeFull</button>
-  <button id="bWide" class="danger" disabled>Срез шины</button>
+  <button id="bFrnd" class="danger" disabled style="display:none">UserFriendly</button>
+  <button id="bFull" class="danger" disabled style="display:none">AnalizeFull</button>
+  <button id="bWide" class="danger" disabled style="display:none">Срез шины</button>
 </div>
 <div class="row">
   <button id="bSleep" class="warn" disabled>Усыпить (10&nbsp;01)</button>
@@ -52,7 +53,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-19 · 0102-вердикт нейтральный (нули на 2603 = норма), живость конфига — по 0101 · obdreader-18 · Read Config: конфиг-DID ГУ 7AB (0100/0101/0102 + AE0B/AE0D), расшифровка 0101 до финальных значений (дозор/регистратор/камеры), побайтовая раскладка, таймаут 5 с, только 22 xx · версия страницы показывается под окном лога"
+const BUILD = "obdreader-21 · Опрос шины (7DF: 01 00 + 22 F197, без 10 03) · obdreader-20 · фаза 1 по убыванию F199→F180, только данные+ASCII · obdreader-19 · 0102-вердикт нейтральный (нули на 2603 = норма), живость конфига — по 0101 · obdreader-18 · Read Config: конфиг-DID ГУ 7AB (0100/0101/0102 + AE0B/AE0D), расшифровка 0101 до финальных значений (дозор/регистратор/камеры), побайтовая раскладка, таймаут 5 с, только 22 xx · версия страницы показывается под окном лога"
 document.getElementById("ver").textContent = "версия страницы: " + BUILD + " — если тут старая версия, обнови страничку (Ctrl+F5)";
 
 /* ===== лог ===== */
@@ -300,8 +301,8 @@ var DID_NAMES={
   "F182":"software fingerprint (?)","F187":"spare part number","F188":"ECU software number",
   "F189":"ECU software version","F190":"VIN","F191":"ECU hardware number (?)",
   "F192":"ECU supply number (?)","F195":"system name (?)","F196":"repair shop / tester serial (?)",
-  "F197":"programming date (?)","F19C":"ECU serial number (?)","F19E":"ODX file (?)",
-  "F18C":"EOL-идентификатор ЭКУ (на ГУ = заводской SN)","F18A":"пометка (supplier identifier)","F193":"HW-строка","F199":"дата прошивки",
+  "F197":"имя ЭБУ (ASCII)","F19C":"ECU serial number (?)","F19E":"ODX file (?)",
+  "F18C":"EOL-идентификатор ЭКУ (на ГУ = заводской SN)","F18A":"пометка (supplier identifier)","F193":"HW-строка","F199":"дата прошивки/калибровки (YYYYMMDD)",
   "F18E":"part-номер GAC (KA PN)","F18F":"серийный номер ЭКУ GAC (GAC ECU serial)",
   "FDD3":"версия GOS (main)","FDE2":"версия карт"};
 function didName(did){ return DID_NAMES[did] || ("DID "+did+" (станд. диапазон)"); }
@@ -516,6 +517,39 @@ async function mode09(){
   }
   log("$$$ Mode 09 завершён (ничего не писалось)","ok"); }
 
+/* ===== Опрос шины (obdreader-21): broadcast 7DF — кто жив в машине =====
+   01 00 и 22 F197 сессии не меняют — уровень риска любого OBD-приложения. 10 03 НЕ используем.
+   Ответы 22 F197 идут broadcast'ом: мультиiframe нескольких ЭБУ может сталкиваться,
+   имя используем как подсказку (уточняем адресно). Фильтр 7xx — принимаем 700–7FF. */
+async function censusBus(){
+  log("=== Опрос шины: broadcast 7DF. Только чтение, сессии не трогаем","tx");
+  var found={};
+  try{ await at("ATCRA",2000); await at("ATCM700",2000); await at("ATCF700",2000); }catch(_){}
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); }catch(_){}
+  log("[1] 01 00 → 7DF — эмиссионные OBD (безопасно)","tx");
+  try{
+    var g=await udsAll("0100",3000,false,"4100");
+    for(var h in g){ if(h!=="__info" && g[h].substr(0,4)==="4100"){ found[h]="(OBD)"; log("  ["+h+"] отвечает: "+g[h],"ok"); } }
+  }catch(e){ log("  "+e.message,"err"); }
+  log("[2] 22 F197 → 7DF — имена блоков, без входа в сессию (безопасно)","tx");
+  try{
+    var g2=await udsAll("22F197",3000,false,"62F197");
+    for(var h2 in g2){ if(h2!=="__info" && g2[h2].substr(0,6)==="62F197"){
+      var nm=hexToAscii(g2[h2].substr(6));
+      found[h2]=found[h2]?nm+" "+found[h2]:nm;
+      log("  ["+h2+"] имя: "+nm,"ok"); } }
+  }catch(e){ log("  "+e.message,"err"); }
+  log("--- Сводка опроса","tx");
+  var cnt=0;
+  for(var hh in found){ cnt++;
+    var v=parseInt(hh,16), req="неизвестен";
+    if(!isNaN(v) && v>=0x7E8 && v<=0x7EF) req=("00"+(v-8).toString(16)).slice(-3).toUpperCase();
+    if(hh==="7AB") req="72B (правило +8 не работает)";
+    log("  ["+hh+"] "+(found[hh]||"(имя не ответил)")+" · запрос: "+req,"ok"); }
+  log("$$$ Опрос завершён: отвечают "+cnt+" адресов. Ответивших впишем в FULL_ECUS.","ok");
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
+}
+
 /* ===== DID Full: адресация по одному ЭКУ — полные (неусечённые) строки =====
    При функциональном опросе на мультифрейм-запросы отвечают несколько ЭКУ сразу —
    их consecutive-кадры сталкиваются и хвосты терялись (лог 01:02: VIN = «HAC» вместо 17 байт).
@@ -542,7 +576,7 @@ function didLabel(did,val){
   if(did==="80A1"||did==="80A2"||did==="80A3") return " ← СЕРИЙНИК ГУ ("+(val.length/2)+" байт; сверить с UUID с фото)";
   return ""; }
 async function didScanFull(){
-  log("=== DID Full: адресно по одному ЭКУ · фаза 1: F180–F19F + EOL 0100/0101 · фаза 2: именованный каталог из emo.dex (PKI/BT/WiFi/GPS/дисплей), полные строки","tx");
+  log("=== DID Full: адресно по одному ЭКУ · фаза 1: F199→F180 по убыванию + EOL 0100/0101 · фаза 2: именованный каталог из emo.dex (PKI/BT/WiFi/GPS/дисплей), полные строки","tx");
   log("⚠️ Длинный прогон: 5 ЭКУ × ~90 запросов (~25–40 мин). Машина на «P», зажигание ON. Ничего не пишется.","warn");
   var report={}, total=0;
   for(var e=0;e<FULL_ECUS.length;e++){
@@ -558,13 +592,15 @@ async function didScanFull(){
       for(var hf in gf){ if(hf!=="__info" && gf[hf].substr(0,6)==="620186") cur=gf[hf].substr(6,2); }
       if(cur!=="03"){ log("  · ЭКУ не в расширенной сессии — адресный 10 03","tx");
         try{ await udsAll("1003",3000,false,"5003"); }catch(_){ } }
-      for(var n=0xF180;n<=0xF19F;n++){
+      /* порядок фазы 1 — по пользователю: убывание F199→F180. Только данные + ASCII,
+         без пометок; нет ответа — значит нет строки. */
+      for(var n=0xF199;n>=0xF180;n--){
         var did=hx(n>>8)+hx(n&0xFF);
         var g=await udsAll("22"+did,2500,true);
         for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did){
           mine.push(did); total++;
           var val=g[h].substr(6);
-          log("  22 "+did+" — "+didName(did)+" → "+val+" · ASCII: "+hexToAscii(val)+didLabel(did,val),"ok"); } }
+          log("  22 "+did+" → "+val+" · ASCII: "+hexToAscii(val),"ok"); } }
       }
       for(var b=0;b<2;b++){ var did2=["0100","0101"][b]; /* EOL-блоки, чтение безопасно */
         var g2=await udsAll("22"+did2,2500,true);
@@ -845,7 +881,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bHunt","bCfg","bFull","bWide","bSleep","bDisc"])
+function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bCensus","bHunt","bCfg","bFull","bWide","bSleep","bDisc"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -905,6 +941,7 @@ document.getElementById("bDeep").onclick=opWrap(dtcDeep);
 document.getElementById("bDtc").onclick=opWrap(dtcFull);
 document.getElementById("bMod9").onclick=opWrap(mode09);
 document.getElementById("bDid3").onclick=opWrap(didScanFull);
+document.getElementById("bCensus").onclick=opWrap(censusBus);
 document.getElementById("bHunt").onclick=opWrap(didHunt);
 document.getElementById("bCfg").onclick=opWrap(readConfig);
 document.getElementById("bFrnd").onclick=opWrap(friendlyScan);
