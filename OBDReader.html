@@ -683,13 +683,14 @@ var CFG_LIST=[
   ["AE0D","идентификатор AE0D"]];
 function cfgBit(val,i,mask){ var b=val.substr(i*2,2); if(b.length!==2) return null;
   return (parseInt(b,16)&mask)?1:0; }
-function cfgDump(val){ /* побайтовая раскладка: строки по 8, известные смещения помечены «N» */
+function cfgDump(val,marks){ /* побайтовая раскладка: строки по 8; marks — осмысленные смещения этого блока (помечаются «N») */
+  marks=marks||[];
   var n=val.length/2;
   for(var r=0;r<n;r+=8){
     var cells=[];
     for(var j=r;j<Math.min(r+8,n);j++){
       var b=val.substr(j*2,2);
-      cells.push(b+((j===1||j===11||j===50||j===52)?"«"+j+"»":"")); }
+      cells.push(b+(marks.indexOf(j)>=0?"«"+j+"»":"")); }
     log("    байт["+r+".."+(Math.min(r+8,n)-1)+"]: "+cells.join(" ")); } }
 async function readConfig(){
   log("=== Read Config: ГУ 7AB, "+CFG_LIST.length+" DID, только чтение 22 xx, таймаут 5 с.","tx");
@@ -716,7 +717,7 @@ async function readConfig(){
       log("    длина: "+nb+" байт"+(allZero?" · ⚠️ ВСЕ БАЙТЫ = 00":" · есть данные"),"ok");
       log("    raw: "+val,"ok");
       log("    ASCII: "+hexToAscii(val),"ok");
-      cfgDump(val);
+      cfgDump(val, did==="0101"?[1,11,50,52]:[]);
     }
     /* 0101 — расшифровка до финальных значений */
     var v1=raw["0101"];
