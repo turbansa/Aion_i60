@@ -31,6 +31,7 @@ button:disabled { opacity:0.4; }
   <button id="bMod9" class="danger" disabled>Mode 09</button>
   <button id="bDid3" class="danger" disabled>DID Full</button>
   <button id="bHunt" class="danger" disabled>DID Hunt</button>
+  <button id="bCfg" class="danger" disabled>Read Config</button>
 </div>
 <div class="row">
   <button id="bFrnd" class="danger" disabled>UserFriendly</button>
@@ -47,10 +48,11 @@ button:disabled { opacity:0.4; }
  <small>Только чтение: 14 (Clear DTC) здесь нет и не будет без бэкапа 19 02. Машина на «P», зажигание ON.
  DTC = 03/07/0A + 19 02/19 0A · Deep = расширенная сессия + снапшоты · Mode 09 = VIN/CalID/CVN ·
  UserFriendly = VIN/SN/версии по-человечески · DID Full = все DID адресно (5 ЭКУ, вкл. ГУ) · AnalizeFull = всё одним прогоном ·
+ Read Config = конфиг-DID ГУ (0100/0101/0102 + AE0B/AE0D) с побайтовой раскладкой и расшифровкой дозора ·
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-17 · DID Full: фаза 3 — PKI-свип neighborhood PKI-кластера ГУ (0E00–0E0F + 1050–105F + 1200–120F, только 22 xx) · версия страницы показывается под окном лога"
+const BUILD = "obdreader-18 · Read Config: конфиг-DID ГУ 7AB (0100/0101/0102 + AE0B/AE0D), расшифровка 0101 до финальных значений (дозор/регистратор/камеры), побайтовая раскладка, таймаут 5 с, только 22 xx · версия страницы показывается под окном лога"
 document.getElementById("ver").textContent = "версия страницы: " + BUILD + " — если тут старая версия, обнови страничку (Ctrl+F5)";
 
 /* ===== лог ===== */
@@ -664,6 +666,88 @@ async function didHunt(list,label){
   try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
 }
 
+/* ===== Read Config (obdreader-18): конфигурационные DID ГУ 7AB — только чтение =====
+   Цель: понять, где слетела конфигурация (дозор не пишет SEN*.mp4 на 2603).
+   0101 — блок комплектаций (DidAnalysisUtil, байткод верифицирован):
+     байт[1]  — платформа (нужна длина ответа ≥43),
+     байт[11] бит0 (0x01) — datarecorder (дефолт пустого конфига тоже 1),
+     байт[50] бит4 (0x10) — sentinemode (дефолт пустого конфига = 0 → дозор выключен),
+     байт[52] биты0–2 (&7) — cameranumber (0x5 = J5/J6E; дефолт = 7).
+   0102 в конфигураторе не виден, но UDS отвечает — контроль слёта (ранее: ~127 байт нулей).
+   AE0B/AE0D — идентификаторы/версии (паспорт сборки). Таймаут чтения 5 с (2 с — мало для EOL-диапазона). */
+var CFG_LIST=[
+  ["0100","конфиг-блок 0100"],
+  ["0101","конфиг-блок 0101 (комплектация)"],
+  ["0102","конфиг-блок 0102 (в конфигураторе не виден — контроль слёта)"],
+  ["AE0B","идентификатор AE0B"],
+  ["AE0D","идентификатор AE0D"]];
+function cfgBit(val,i,mask){ var b=val.substr(i*2,2); if(b.length!==2) return null;
+  return (parseInt(b,16)&mask)?1:0; }
+function cfgDump(val){ /* побайтовая раскладка: строки по 8, известные смещения помечены «N» */
+  var n=val.length/2;
+  for(var r=0;r<n;r+=8){
+    var cells=[];
+    for(var j=r;j<Math.min(r+8,n);j++){
+      var b=val.substr(j*2,2);
+      cells.push(b+((j===1||j===11||j===50||j===52)?"«"+j+"»":"")); }
+    log("    байт["+r+".."+(Math.min(r+8,n)-1)+"]: "+cells.join(" ")); } }
+async function readConfig(){
+  log("=== Read Config: ГУ 7AB, "+CFG_LIST.length+" DID, только чтение 22 xx, таймаут 5 с.","tx");
+  log("⚠️ Машина на «P», зажигание ON. 2E не используется — ничего не пишется.","warn");
+  var req="72B", hdr="7AB";
+  try{
+    await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); await at("ATCRA"+hdr,2000);
+    await at("ATFCSD300014",2000);
+    var cur=null, gf=await udsAll("22F186",2500,true,"620186");
+    for(var hf in gf){ if(hf!=="__info" && gf[hf].substr(0,6)==="620186") cur=gf[hf].substr(6,2); }
+    if(cur==="03") log("  · ГУ уже в расширенной сессии (F186=03) — 10 03 не нужен","ok");
+    else { log("  · [10 03] расширенная сессия (адресно, без broadcast)","tx");
+      try{ await udsAll("1003",3000,false,"5003"); }catch(_){ } }
+    var raw={};
+    for(var n=0;n<CFG_LIST.length;n++){
+      var did=CFG_LIST[n][0], nm=CFG_LIST[n][1];
+      log("  --- 22 "+did+" — "+nm,"tx");
+      var g=await udsAll("22"+did,5000,true);
+      var val=null;
+      for(var h in g){ if(h!=="__info" && g[h].substr(0,6)==="62"+did){ val=g[h].substr(6); } }
+      if(val===null){ log("    NFR (ответа нет)","warn"); continue; }
+      raw[did]=val;
+      var nb=val.length/2, allZero=/^0+$/.test(val);
+      log("    длина: "+nb+" байт"+(allZero?" · ⚠️ ВСЕ БАЙТЫ = 00":" · есть данные"),"ok");
+      log("    raw: "+val,"ok");
+      log("    ASCII: "+hexToAscii(val),"ok");
+      cfgDump(val);
+    }
+    /* 0101 — расшифровка до финальных значений */
+    var v1=raw["0101"];
+    log("  ═══ 0101: расшифровка","tx");
+    if(!v1){ log("    ответа нет — конфиг-блок не читается UDS-ом","err"); }
+    else{
+      var nb1=v1.length/2;
+      var b11=cfgBit(v1,11,0x01), b50=cfgBit(v1,50,0x10);
+      var b52=(nb1>52)?(parseInt(v1.substr(104,2),16)&7):null;
+      var b1 =(nb1>1)?parseInt(v1.substr(2,2),16):null;
+      if(b11!==null) log("    байт[11]&0x01 — datarecorder (NOR/EVT): "+b11+
+        (b11===1?" ✓ (в конфигураторе включён; ⚠️ дефолт пустого конфига тоже 1)":" ⚠️ 0 — регистратор выключен, ≠ конфигуратору"), b11===1?"ok":"warn");
+      if(b50!==null) log("    байт[50]&0x10 — sentinemode (дозор): "+b50+
+        (b50===1?" ✓ = конфигуратору (дозор 1) — конфиг в этой части жив":" ⚠️ 0 — дозор выключен (дефолт пустого конфига тоже 0 — признак слёта)"), b50===1?"ok":"warn");
+      if(b52!==null) log("    байт[52]&0x07 — cameranumber (платформа камер): 0x"+b52.toString(16)+
+        (b52===5?" = J5/J6E ✓ как в конфигураторе (≠ дефолту 7 → конфиг живой в этой части)":" ⚠️ ≠ 0x5 (в конфигураторе J5/J6E)"), b52===5?"ok":"warn");
+      else log("    байт[52] — cameranumber: ответ короче 53 байт, не читается","warn");
+      if(b1!==null) log("    байт[1] — платформа: 0x"+b1.toString(16).toUpperCase()+(nb1>=43?" (длина ≥43 — как требует VehicleHelper)":" ⚠️ длина <43 — платформа по байткоду не гарантирована"),"ok");
+      else log("    байт[1] — платформа: ответ слишком короткий","warn");
+    }
+    /* 0102 — контроль слёта */
+    if(raw["0102"]){
+      var z=/^0+$/.test(raw["0102"]);
+      log("  ═══ 0102: "+(z?"⚠️ ПО-ПРЕЖНЕМУ ВСЕ НУЛИ — конфиг не доезжает до ГУ (след слёта)":"есть данные, "+(raw["0102"].length/2)+" байт — нули прошлого прогона ушли"), z?"warn":"ok"); }
+    log("$$$ Read Config завершён. Ничего не писалось.","ok");
+  } catch(err){ log("ошибка — "+err.message,"err"); }
+  try{ await at("ATCRA",2000); await filtersHard(); }catch(_){}
+  try{ await at("ATFCSD300000",2000); }catch(_){}
+  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
+}
+
 /* ===== UserFriendly (obdreader-14): финальные человекочитаемые данные без hex =====
    Короткий прогон по 5 ЭКУ: VIN, заводской SN ГУ, версии прошивок, даты, part-номера.
    Wake-first: та же адресация, что в DID Full (ATSH/ATFCSH/ATCRA/ATFCSD + адресный 10 03).
@@ -760,7 +844,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bHunt","bFull","bWide","bSleep","bDisc"])
+function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bHunt","bCfg","bFull","bWide","bSleep","bDisc"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -821,6 +905,7 @@ document.getElementById("bDtc").onclick=opWrap(dtcFull);
 document.getElementById("bMod9").onclick=opWrap(mode09);
 document.getElementById("bDid3").onclick=opWrap(didScanFull);
 document.getElementById("bHunt").onclick=opWrap(didHunt);
+document.getElementById("bCfg").onclick=opWrap(readConfig);
 document.getElementById("bFrnd").onclick=opWrap(friendlyScan);
 document.getElementById("bFull").onclick=opWrap(analizeFull);
 document.getElementById("bWide").onclick=opWrap(busWide);
