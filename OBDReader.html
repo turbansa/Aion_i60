@@ -53,7 +53,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-23 (перебор 700–7FF: F186 → 10 03 → F197/F195 → 10 01, без broadcast)"
+const BUILD = "obdreader-24 (перебор 700–7FF: добор хвоста приёма + реанимация после STOPPED, без broadcast)"
 document.getElementById("ver").textContent = "версия страницы: " + BUILD + " — если тут старая версия, обнови страничку (Ctrl+F5)";
 
 /* ===== лог ===== */
@@ -525,19 +525,39 @@ async function mode09(){
    имя: 22 F197, пусто → 22 F195 (на F197 отвечают не все — 7EC/DCU молчит).
    Пробник лёгкий: command + decodeFrames, БЕЗ догоняния NRC 0x78; 7F-негативы СОХРАНЯЮТСЯ — они = признак «жив». */
 async function probe(req,payload,timeout){
-  var t=await command(payload,timeout||900);
+  var t=await command(payload,timeout||1000);
+  /* промпта нет → ELM ещё принимал: добираем хвост без посылки следующего приказа в середине приёма —
+     иначе обрыв → следующий AT-приказ получает «STOPPED» (прогон 13:53, ATSH701) */
+  if(!/>/.test(t.trim().slice(-1))){
+    try{ t+=await queued(function(){ return drainIdle(400); }); }catch(_){ }
+  }
   return decodeFrames(t); }
 function probeHits(g){ /* первый заголовок с данными (не __info, не ???) или null */
   for(var h in g){ if(h!=="__info" && h!=="???" && g[h]) return h; } return null; }
 async function censusBus(){
   log("=== Опрос шины: перебор 700–7FF адресно, по одному (не broadcast). Только чтение; 10 03 — адресно молчунам, 10 01 — усыпить.","tx");
-  var found=[], n, req, g, h;
+  var found=[], n, req, g, h, fails=0;
   try{ await at("ATCRA",2000); await at("ATCM700",2000); await at("ATCF700",2000); }catch(_){}
   try{ await at("ATFCSD300000",2000); }catch(_){}
   for(n=0x700;n<=0x7FF;n++){
     req=("000"+n.toString(16)).slice(-3).toUpperCase();
-    try{ await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); }
-    catch(e){ log("  ATSH "+req+" ← ошибка: "+e.message+", остановка","err"); break; }
+    try{ await at("ATSH"+req,2000); }
+    catch(e){
+      /* «STOPPED» и прочее — разовое состояние ELM: реанимируем и повторяем, перебор не бросаем */
+      await sleep(300);
+      try{ await command("ATI",500); }catch(_){}
+      try{ await at("ATSH"+req,2000); }
+      catch(e2){ log("  ["+req+"] ATSH не проходит ("+e2.message+") — пропуск","warn");
+        if(++fails>=5){ log("  5 адресов подряд не отвечают на AT — стоп","err"); break; }
+        continue; }
+    }
+    fails=0;
+    try{ await at("ATFCSH"+req,2000); }
+    catch(e){ try{ await at("ATFCSH"+req,2000); }
+      catch(e2){ log("  ["+req+"] ATFCSH не проходит ("+e2.message+") — пропуск","warn");
+        if(++fails>=5){ log("  5 адресов подряд не отвечают на AT — стоп","err"); break; }
+        continue; } }
+    fails=0;
     if(req==="72B"){ try{ await at("ATFCSD300014",1500); }catch(_){ } } /* ГУ ждёт FC 300014 */
     /* проба 1: 22 F186 — не будим */
     var alive=null, woke=false;
