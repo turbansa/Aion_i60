@@ -142,6 +142,9 @@ cameranumber = байт[52] биты0–2.
 [CONFIG_DIDS.md](CONFIG_DIDS.md) — эталоны байтов, таблицы раскладок и оговорки по достоверности.
 Без VIN и серийников.
 
+Справочник по диапазонам DID для сервиса 22 (зоны ISO 14229-1, расшифровка F180–F19F,
+ярусы скана F1FF→F000): [DID_REFERENCE.md](DID_REFERENCE.md).
+
 ## VHAL: полный property-каталог (2650 vendor-пропов)
 
 Каталог извлечён статическим разбором прошивки ГУ (компонент `android.hardware.automotive.vehicle@2.0-service`):
