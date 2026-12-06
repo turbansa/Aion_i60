@@ -53,7 +53,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-21 · Опрос шины (7DF: 01 00 + 22 F197, без 10 03) · obdreader-20 · фаза 1 по убыванию F199→F180, только данные+ASCII · obdreader-19 · 0102-вердикт нейтральный (нули на 2603 = норма), живость конфига — по 0101 · obdreader-18 · Read Config: конфиг-DID ГУ 7AB (0100/0101/0102 + AE0B/AE0D), расшифровка 0101 до финальных значений (дозор/регистратор/камеры), побайтовая раскладка, таймаут 5 с, только 22 xx · версия страницы показывается под окном лога"
+const BUILD = "obdreader-23 (перебор 700–7FF: F186 → 10 03 → F197/F195 → 10 01, без broadcast)"
 document.getElementById("ver").textContent = "версия страницы: " + BUILD + " — если тут старая версия, обнови страничку (Ctrl+F5)";
 
 /* ===== лог ===== */
@@ -517,36 +517,66 @@ async function mode09(){
   }
   log("$$$ Mode 09 завершён (ничего не писалось)","ok"); }
 
-/* ===== Опрос шины (obdreader-21): broadcast 7DF — кто жив в машине =====
-   01 00 и 22 F197 сессии не меняют — уровень риска любого OBD-приложения. 10 03 НЕ используем.
-   Ответы 22 F197 идут broadcast'ом: мультиiframe нескольких ЭБУ может сталкиваться,
-   имя используем как подсказку (уточняем адресно). Фильтр 7xx — принимаем 700–7FF. */
+/* ===== Опрос шины (obdreader-23): перебор 700–7FF по одному — полный список жильцов =====
+   Broadcast не используем вообще (ни 01 00, ни 10 03 на 7DF — гирлянда и шторм NRC 0x78 из прогона №1).
+   Каскад на каждый адрес запроса:
+   проба 1: 22 F186 — сессию не трогает; любой ответ (62 F186… или 7F…) = жив.
+   проба 2 (только молчунам): адресный 10 03 — любой ответ (5003… или 7F…) = жив; потом 10 01 — усыпить.
+   имя: 22 F197, пусто → 22 F195 (на F197 отвечают не все — 7EC/DCU молчит).
+   Пробник лёгкий: command + decodeFrames, БЕЗ догоняния NRC 0x78; 7F-негативы СОХРАНЯЮТСЯ — они = признак «жив». */
+async function probe(req,payload,timeout){
+  var t=await command(payload,timeout||900);
+  return decodeFrames(t); }
+function probeHits(g){ /* первый заголовок с данными (не __info, не ???) или null */
+  for(var h in g){ if(h!=="__info" && h!=="???" && g[h]) return h; } return null; }
 async function censusBus(){
-  log("=== Опрос шины: broadcast 7DF. Только чтение, сессии не трогаем","tx");
-  var found={};
+  log("=== Опрос шины: перебор 700–7FF адресно, по одному (не broadcast). Только чтение; 10 03 — адресно молчунам, 10 01 — усыпить.","tx");
+  var found=[], n, req, g, h;
   try{ await at("ATCRA",2000); await at("ATCM700",2000); await at("ATCF700",2000); }catch(_){}
-  try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); }catch(_){}
-  log("[1] 01 00 → 7DF — эмиссионные OBD (безопасно)","tx");
-  try{
-    var g=await udsAll("0100",3000,false,"4100");
-    for(var h in g){ if(h!=="__info" && g[h].substr(0,4)==="4100"){ found[h]="(OBD)"; log("  ["+h+"] отвечает: "+g[h],"ok"); } }
-  }catch(e){ log("  "+e.message,"err"); }
-  log("[2] 22 F197 → 7DF — имена блоков, без входа в сессию (безопасно)","tx");
-  try{
-    var g2=await udsAll("22F197",3000,false,"62F197");
-    for(var h2 in g2){ if(h2!=="__info" && g2[h2].substr(0,6)==="62F197"){
-      var nm=hexToAscii(g2[h2].substr(6));
-      found[h2]=found[h2]?nm+" "+found[h2]:nm;
-      log("  ["+h2+"] имя: "+nm,"ok"); } }
-  }catch(e){ log("  "+e.message,"err"); }
-  log("--- Сводка опроса","tx");
-  var cnt=0;
-  for(var hh in found){ cnt++;
-    var v=parseInt(hh,16), req="неизвестен";
-    if(!isNaN(v) && v>=0x7E8 && v<=0x7EF) req=("00"+(v-8).toString(16)).slice(-3).toUpperCase();
-    if(hh==="7AB") req="72B (правило +8 не работает)";
-    log("  ["+hh+"] "+(found[hh]||"(имя не ответил)")+" · запрос: "+req,"ok"); }
-  log("$$$ Опрос завершён: отвечают "+cnt+" адресов. Ответивших впишем в FULL_ECUS.","ok");
+  try{ await at("ATFCSD300000",2000); }catch(_){}
+  for(n=0x700;n<=0x7FF;n++){
+    req=("000"+n.toString(16)).slice(-3).toUpperCase();
+    try{ await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); }
+    catch(e){ log("  ATSH "+req+" ← ошибка: "+e.message+", остановка","err"); break; }
+    if(req==="72B"){ try{ await at("ATFCSD300014",1500); }catch(_){ } } /* ГУ ждёт FC 300014 */
+    /* проба 1: 22 F186 — не будим */
+    var alive=null, woke=false;
+    try{ g=await probe(req,"22F186",900); h=probeHits(g); if(h) alive={hdr:h,how:"F186"}; }catch(_){}
+    /* проба 2: молчунам — адресный 10 03; любой ответ = жив */
+    if(!alive){
+      try{ g=await probe(req,"1003",900); h=probeHits(g);
+        if(h){ alive={hdr:h,how:"10 03"}; woke=true; } }catch(_){}
+    }
+    if(!alive) continue;
+    var ent={req:req,hdr:alive.hdr,name:"",how:alive.how};
+    if(req==="72B"){ try{ await at("ATFCSD300000",1500); }catch(_){ } }
+    /* имя: F197, пусто → F195 */
+    try{
+      g=await udsAll("22F197",2500,true,"62F197");
+      var d=g[ent.hdr];
+      if(d && d.substr(0,6)==="62F197"){ ent.name=hexToAscii(d.substr(6));
+        log("  ["+req+" → "+ent.hdr+"] 22 F197 → "+d+" · ASCII: "+ent.name,"ok"); }
+    }catch(_){}
+    if(!ent.name){
+      try{
+        g=await udsAll("22F195",2500,true,"62F195");
+        var d2=g[ent.hdr];
+        if(d2 && d2.substr(0,6)==="62F195"){ ent.name=hexToAscii(d2.substr(6));
+          log("  ["+req+" → "+ent.hdr+"] 22 F195 → "+d2+" · ASCII: "+ent.name,"ok"); }
+      }catch(_){}
+    }
+    if(!ent.name) log("  ["+req+" → "+ent.hdr+"] жив ("+ent.how+"), имени не дал","warn");
+    if(woke){ try{ await probe(req,"1001",900); }catch(_){ } } /* усыпить будивших */
+    found.push(ent);
+  }
+  log("--- Сводка: жильцы дома i60 ("+found.length+") · запрос → ответ · имя · как проснулся","tx");
+  var odd=[];
+  for(var i=0;i<found.length;i++){
+    var f=found[i];
+    log("  ["+f.req+" → "+f.hdr+"] "+(f.name||"имя не ответил")+" · проснулся: "+f.how,"ok");
+    if(!("7E8"<=f.hdr && f.hdr<="7EF")) odd.push(f.req+" → "+f.hdr); }
+  if(odd.length) log("⚠️ нестандартные ответы (не 7E8–7EF): "+odd.join(", ")+" — нужен адресный разбор","warn");
+  log("$$$ Перебор 700–7FF закончен: живых "+found.length+". Ответивших впишем в FULL_ECUS.","ok");
   try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
 }
 
@@ -923,8 +953,7 @@ async function connect(){
     await atL("ATTP6");
     for(var j=0;j<INIT_POST.length;j++){ await atL(INIT_POST[j]); }
     setConn("онлайн · "+found+" · HS-CAN · 7DF → 7E8–7EF (read-only)");
-    enableBtns(true); log("○ "+BUILD,"ok");
-    log("подключено. Кнопки: DTC → 03/07/0A + 19 02/19 0A · Deep → расш. сессия + снапшоты · Mode 09 → VIN/CalID/CVN · DID Full → все DID адресно · AnalizeFull → всё сразу · Срез шины → вся шина.","ok");
+    enableBtns(true); log("подключено","ok");
   } catch(e){ log("ОШИБКА ПОДКЛЮЧЕНИЯ: "+e.message,"err"); setConn("ошибка: "+e.message); try{ await disconnect(false); }catch(_){}}
 }
 
