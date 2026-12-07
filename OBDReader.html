@@ -44,6 +44,16 @@ button:disabled { opacity:0.4; }
   <button id="bSleep" class="warn" disabled>Усыпить (10&nbsp;01)</button>
   <button id="bDisc" disabled>Отключить</button>
 </div>
+<div class="row" style="margin-top:6px">
+  <button id="bPrev" class="warn" disabled>&#9664;</button>
+  <span id="blkLabel" style="display:inline-block;min-width:380px;text-align:center;border:1px solid #2a3140;border-radius:8px;padding:7px 10px;background:#0d1014">— блок не выбран —</span>
+  <button id="bNext" class="warn" disabled>&#9654;</button>
+</div>
+<div class="row" id="scanPanel">
+  <button id="bScanA" class="danger" disabled>F1FF-F180 (128)</button>
+  <button id="bScanB" class="danger" disabled>F17F-F050 (304)</button>
+  <button id="bScanC" class="danger" disabled>F04F-F010 (64)</button>
+</div>
 <div id="log"></div>
 <div class="row">
  <small id="ver" style="display:block;margin-bottom:6px;color:#e33;font-weight:bold"></small>
@@ -54,7 +64,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-25 (Опрос шины: две кнопки-диапазона 500–6FF и 700–7FF, одинаковый адресный каскад)"
+const BUILD = "obdreader-26 (пульт: окно блока + стрелки ‹›, интервальный скан DID, расширенная сессия со страховкой)"
 document.getElementById("ver").textContent = "версия страницы: " + BUILD + " — если тут старая версия, обнови страничку (Ctrl+F5)";
 
 /* ===== лог ===== */
@@ -917,6 +927,91 @@ async function friendlyScan(){
   log("$$$ UserFriendly завершён: "+total+" полей. Ничего не писалось.","ok");
   log("Полные сырые строки — кнопками «DID Full» / «AnalizeFull».","ok"); }
 
+/* ===== пульт: выбор блока + интервальный скан DID (obdreader-26) =====
+   Блоки — перепись шины (BUS_CENSUS): 27 жильцов 700–7FF + алиас 635→6B5 из 500–6FF,
+   по возрастанию адреса запроса. Стрелки ‹ › — перебор. Три интервала F1FF–F180,
+   F17F–F050, F04F–F010 в сумме покрывают F1FF–F010 без дыр (496 DID).
+   Только чтение: 22 xx, при необходимости адресный 10 03 (ГУ 72B — FC 300014),
+   будивших усыпляем 10 01. Негативы 7F — молча; печатаются только живые данные + ASCII. */
+var CENSUS_BLOCKS=[ /* [запрос, ответ, имя] — по возрастанию запроса */
+  ["635","6B5","WBTLEPB-20 · алиас? 711→791"],
+  ["705","785","OE_157_241022"],
+  ["70E","78E","R6.352_E06_251224_495"],
+  ["710","790","IPB"],
+  ["711","791","WBTLEPB-20"],
+  ["714","794","CEPS"],
+  ["715","795","(без имени; отвечает и на 7E0/7E1/7E5)"],
+  ["718","798","V3.1.0"],
+  ["719","799","V3.1.0"],
+  ["71F","79F","(бинарь, похоже на дату 2025-10-27?)"],
+  ["720","7A0","IBCM"],
+  ["724","7A4","PLGM"],
+  ["727","7A7","SRSECU"],
+  ["72B","7AB","ГУ · GAC_T51_IDC_S003"],
+  ["72D","7AD","V1.30"],
+  ["734","7B4","370"],
+  ["73E","7BE","радар задний (?)"],
+  ["73F","7BF","радар задний (?)"],
+  ["748","7C8","GUANGQIAY3INVISPOWER"],
+  ["74A","7CA","радар передний (?)"],
+  ["74F","7CF","шлюз GW"],
+  ["760","768","A29-EOP009 · отвечает и на 7DF"],
+  ["765","76D","AY5-I-MFS"],
+  ["7E2","7EA","BCU · GPULSE"],
+  ["7E3","7EB","VCU · UAES"],
+  ["7E4","7EC","DCU"],
+  ["7E6","7EE","EVT · CCU"],
+  ["7F1","7F9","(без имени)"]];
+var blkIdx=0;
+function blkShow(){
+  var b=CENSUS_BLOCKS[blkIdx];
+  document.getElementById("blkLabel").textContent=
+    "блок "+(blkIdx+1)+"/"+CENSUS_BLOCKS.length+" · "+b[0]+" → "+b[1]+" · "+b[2]; }
+function blkMove(d){ if(OP) return; blkIdx=(blkIdx+d+CENSUS_BLOCKS.length)%CENSUS_BLOCKS.length; blkShow(); }
+async function scanInterval(lo,hi){
+  var b=CENSUS_BLOCKS[blkIdx], req=b[0], hdr=b[1], total=hi-lo+1;
+  var L0=("0000"+lo.toString(16)).slice(-4).toUpperCase(), L1=("0000"+hi.toString(16)).slice(-4).toUpperCase();
+  log("=== Скан блока "+req+" → "+hdr+" ("+b[2]+") · интервал "+L0+"–"+L1+" ("+total+" DID, по убыванию). Только чтение.","tx");
+  /* окно приёма: маска 700 режет и 6xx (→600), и 7xx (→700) */
+  try{ await at("ATCRA",2000); await at("ATCM700",2000); await at("ATCF"+(req<"700"?"600":"700"),2000); }catch(_){ }
+  try{ await at("ATFCSD"+(req==="72B"?"300014":"300000"),2000); }catch(_){ }
+  try{ await at("ATSH"+req,2000); await at("ATFCSH"+req,2000); }catch(e){ throw new Error("адресация не прошла: "+e.message); }
+  var woke=false, hits=0;
+  try{
+    var gs=await udsAll("22F186",2500,true,"62F186");
+    var s=gs[hdr];
+    if(!s){ for(var k1 in gs){ if(k1!=="__info"&&gs[k1]&&gs[k1].substr(0,6)==="62F186"){ s=gs[k1]; break; } } }
+    s=s||"";
+    if(!(s.substr(0,6)==="62F186"&&s.substr(6,2)==="03")){
+      log("  сессия не расширенная — адресный 10 03","tx"); woke=true;
+      await udsAll("1003",2500,true,"5003"); }
+  }catch(_){ }
+  var n=0;
+  for(var d=hi;d>=lo;d--){
+    var did=("0000"+d.toString(16)).slice(-4).toUpperCase();
+    try{
+      if(n>0 && n%100===0){ /* страховка S3: сервер мог свалиться в дефолт посреди прогона */
+        var gs2=await udsAll("22F186",2500,true,"62F186");
+        var s2=gs2[hdr];
+        if(!s2){ for(var k2 in gs2){ if(k2!=="__info"&&gs2[k2]&&gs2[k2].substr(0,6)==="62F186"){ s2=gs2[k2]; break; } } }
+        if(!(s2&&s2.substr(0,6)==="62F186"&&s2.substr(6,2)==="03")){
+          log("  ⚠ сессия слетела на DID "+did+" — адресный 10 03, восстанавливаю","warn");
+          await udsAll("1003",2500,true,"5003"); } }
+      var g=await udsAll("22"+did,2500,true,"62"+did);
+      var v=g[hdr];
+      if(!v){ for(var k in g){ if(k!=="__info"&&g[k]&&g[k].substr(0,6)==="62"+did){ v=g[k]; break; } } }
+      if(v && v.substr(0,6)==="62"+did){ hits++;
+        log("  22 "+did+" → "+v.substr(6)+" · ASCII: "+hexToAscii(v.substr(6)),"ok"); }
+    }catch(_){ }
+    n++;
+    if(n%50===0) log("  · пройдено "+n+"/"+total,"tx");
+  }
+  log("--- Скан "+L0+"–"+L1+" на "+req+"→"+hdr+" завершён: ответили "+hits+" из "+total+".","tx");
+  if(woke){ try{ await udsAll("1001",2000,true); }catch(_){ } } /* усыпить будивших */
+  try{ await at("ATCRA",2000); await filtersHard(); await at("ATFCSD300000",2000);
+       await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); }catch(_){ }
+}
+
 /* ===== сохранение лога ===== */
 function localStamp(){ var d=new Date(),p=function(n){ return ("0"+n).slice(-2); };
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"-"+p(d.getHours())+"-"+p(d.getMinutes())+"-"+p(d.getSeconds()); } /* локальное время, не UTC */
@@ -934,8 +1029,9 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bCensus","bCensus5","bHunt","bCfg","bFull","bWide","bSleep","bDisc"])
-  document.getElementById(id).disabled=!on; }
+function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bCensus","bCensus5","bHunt","bCfg","bFull","bWide","bSleep","bDisc","bPrev","bNext","bScanA","bScanB","bScanC"])
+  document.getElementById(id).disabled=!on;
+  if(on) blkShow(); }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
   try{ if(T.port) await T.port.close(); }catch(e){}
@@ -995,6 +1091,11 @@ document.getElementById("bMod9").onclick=opWrap(mode09);
 document.getElementById("bDid3").onclick=opWrap(didScanFull);
 document.getElementById("bCensus").onclick=opWrap(function(){ return censusBus(0x700,0x7FF); });
 document.getElementById("bCensus5").onclick=opWrap(function(){ return censusBus(0x500,0x6FF); });
+document.getElementById("bPrev").onclick=function(){ blkMove(-1); };
+document.getElementById("bNext").onclick=function(){ blkMove(+1); };
+document.getElementById("bScanA").onclick=opWrap(function(){ return scanInterval(0x0180,0x01FF); });
+document.getElementById("bScanB").onclick=opWrap(function(){ return scanInterval(0x0050,0x017F); });
+document.getElementById("bScanC").onclick=opWrap(function(){ return scanInterval(0x0010,0x004F); });
 document.getElementById("bHunt").onclick=opWrap(didHunt);
 document.getElementById("bCfg").onclick=opWrap(readConfig);
 document.getElementById("bFrnd").onclick=opWrap(friendlyScan);
