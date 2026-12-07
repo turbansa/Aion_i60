@@ -30,7 +30,8 @@ button:disabled { opacity:0.4; }
   <button id="bDtc" class="danger" disabled>DTC (Ошибки)</button>
   <button id="bMod9" class="danger" disabled>Mode 09</button>
   <button id="bDid3" class="danger" disabled>DID Full</button>
-  <button id="bCensus" class="danger" disabled>Опрос шины</button>
+  <button id="bCensus" class="danger" disabled>Опрос шины 0x700-0x7FF</button>
+  <button id="bCensus5" class="danger" disabled>Опрос шины 0x500-0x6FF</button>
   <button id="bHunt" class="danger" disabled style="display:none">DID Hunt</button>
   <button id="bCfg" class="danger" disabled style="display:none">Read Config</button>
 </div>
@@ -53,7 +54,7 @@ button:disabled { opacity:0.4; }
  Срез шины = вся шина с фильтром 7xx (возможна гирлянда) · Усыпить/Отключить — чем заканчиваю.</small>
 </div>
 <script>
-const BUILD = "obdreader-24 (перебор 700–7FF: добор хвоста приёма + реанимация после STOPPED, без broadcast)"
+const BUILD = "obdreader-25 (Опрос шины: две кнопки-диапазона 500–6FF и 700–7FF, одинаковый адресный каскад)"
 document.getElementById("ver").textContent = "версия страницы: " + BUILD + " — если тут старая версия, обнови страничку (Ctrl+F5)";
 
 /* ===== лог ===== */
@@ -517,7 +518,7 @@ async function mode09(){
   }
   log("$$$ Mode 09 завершён (ничего не писалось)","ok"); }
 
-/* ===== Опрос шины (obdreader-23): перебор 700–7FF по одному — полный список жильцов =====
+/* ===== Опрос шины (obdreader-25): адресный перебор диапазона lo–hi по одному — 700–7FF и 500–6FF =====
    Broadcast не используем вообще (ни 01 00, ни 10 03 на 7DF — гирлянда и шторм NRC 0x78 из прогона №1).
    Каскад на каждый адрес запроса:
    проба 1: 22 F186 — сессию не трогает; любой ответ (62 F186… или 7F…) = жив.
@@ -534,13 +535,15 @@ async function probe(req,payload,timeout){
   return decodeFrames(t); }
 function probeHits(g){ /* первый заголовок с данными (не __info, не ???) или null */
   for(var h in g){ if(h!=="__info" && h!=="???" && g[h]) return h; } return null; }
-async function censusBus(){
-  log("=== Опрос шины: перебор 700–7FF адресно, по одному (не broadcast). Только чтение; 10 03 — адресно молчунам, 10 01 — усыпить.","tx");
+async function censusBus(lo,hi){
+  var L0=("000"+lo.toString(16)).slice(-3).toUpperCase(), L1=("000"+hi.toString(16)).slice(-3).toUpperCase();
+  log("=== Опрос шины "+L0+"–"+L1+": перебор адресно, по одному (не broadcast). Только чтение; 10 03 — адресно молчунам, 10 01 — усыпить.","tx");
   var found=[], n, req, g, h, fails=0;
-  try{ await at("ATCRA",2000); await at("ATCM700",2000); await at("ATCF700",2000); }catch(_){}
+  try{ await at("ATCRA",2000); await at("ATCM700",2000); await at("ATCF"+L0,2000); }catch(_){} /* маска 700 режет и 5xx (→500), и 6xx (→600) */
   try{ await at("ATFCSD300000",2000); }catch(_){}
-  for(n=0x700;n<=0x7FF;n++){
+  for(n=lo;n<=hi;n++){
     req=("000"+n.toString(16)).slice(-3).toUpperCase();
+    if(req==="600"){ try{ await at("ATCF600",2000); }catch(_){ } } /* окно приёма: 5xx → 6xx */
     try{ await at("ATSH"+req,2000); }
     catch(e){
       /* «STOPPED» и прочее — разовое состояние ELM: реанимируем и повторяем, перебор не бросаем */
@@ -594,9 +597,9 @@ async function censusBus(){
   for(var i=0;i<found.length;i++){
     var f=found[i];
     log("  ["+f.req+" → "+f.hdr+"] "+(f.name||"имя не ответил")+" · проснулся: "+f.how,"ok");
-    if(!("7E8"<=f.hdr && f.hdr<="7EF")) odd.push(f.req+" → "+f.hdr); }
+    if(lo===0x700 && !("7E8"<=f.hdr && f.hdr<="7EF")) odd.push(f.req+" → "+f.hdr); }
   if(odd.length) log("⚠️ нестандартные ответы (не 7E8–7EF): "+odd.join(", ")+" — нужен адресный разбор","warn");
-  log("$$$ Перебор 700–7FF закончен: живых "+found.length+". Ответивших впишем в FULL_ECUS.","ok");
+  log("$$$ Перебор "+L0+"–"+L1+" закончен: живых "+found.length+". Ответивших впишем в перепись.","ok");
   try{ await at("ATSH7DF",2000); await at("ATFCSH7DF",2000); await filtersHard(); }catch(_){}
 }
 
@@ -931,7 +934,7 @@ document.getElementById("bLog").onclick=function(){
   log("лог сохранён: "+a.download+" ("+SESS_LOG.length+" строк)","ok"); };
 
 /* ===== подключение ===== */
-function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bCensus","bHunt","bCfg","bFull","bWide","bSleep","bDisc"])
+function enableBtns(on){ for(var id of ["bFrnd","bDeep","bDtc","bMod9","bDid3","bCensus","bCensus5","bHunt","bCfg","bFull","bWide","bSleep","bDisc"])
   document.getElementById(id).disabled=!on; }
 async function disconnect(clear){
   try{ if(T.reader) await T.reader.cancel(); }catch(e){}
@@ -990,7 +993,8 @@ document.getElementById("bDeep").onclick=opWrap(dtcDeep);
 document.getElementById("bDtc").onclick=opWrap(dtcFull);
 document.getElementById("bMod9").onclick=opWrap(mode09);
 document.getElementById("bDid3").onclick=opWrap(didScanFull);
-document.getElementById("bCensus").onclick=opWrap(censusBus);
+document.getElementById("bCensus").onclick=opWrap(function(){ return censusBus(0x700,0x7FF); });
+document.getElementById("bCensus5").onclick=opWrap(function(){ return censusBus(0x500,0x6FF); });
 document.getElementById("bHunt").onclick=opWrap(didHunt);
 document.getElementById("bCfg").onclick=opWrap(readConfig);
 document.getElementById("bFrnd").onclick=opWrap(friendlyScan);
