@@ -2,110 +2,116 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1290" height="800" viewBox="0 0 1290 800">
 <rect width="1290" height="800" fill="#fafafa"/>
 <text x="645" y="42" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="bold" fill="#222">Топология диагностической шины · GAC Aion i60 (T51)</text>
-<text x="645" y="68" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#555">перепись 700–7FF · 06.12.2026 · 27 блоков · конвенции: +8 и +0x80 · гипотезы помечены (?)</text>
-<rect x="40" y="150" width="180" height="490" rx="10" fill="#3b6ea5" fill-opacity="0.08" stroke="#3b6ea5" stroke-width="2"/>
-<text x="130" y="172" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#3b6ea5">A · 705–71F · +0x80</text>
-<line x1="130" y1="640" x2="130" y2="700" stroke="#3b6ea5" stroke-width="3"/>
-<rect x="50" y="184" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="201" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">705 → 785</text>
-<text x="130" y="216" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">OE_157_241022 (?)</text>
-<rect x="50" y="234" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="251" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">70E → 78E</text>
-<text x="130" y="266" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">R6.352_E06 (?)</text>
-<rect x="50" y="284" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="301" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">710 → 790</text>
-<text x="130" y="316" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">IPB — тормоз (?)</text>
-<rect x="50" y="334" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="351" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">711 → 791</text>
-<text x="130" y="366" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">WBTLEPB-20 (?)</text>
-<rect x="50" y="384" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="401" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">714 → 794</text>
-<text x="130" y="416" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">CEPS — руль (?)</text>
-<rect x="50" y="434" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="451" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">715 → 795</text>
-<text x="130" y="466" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">ЗАГАДКА №1 *</text>
-<rect x="50" y="484" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="501" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">718 → 798</text>
-<text x="130" y="516" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">V3.1.0 (?)</text>
-<rect x="50" y="534" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="551" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">719 → 799</text>
-<text x="130" y="566" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">V3.1.0 (?)</text>
-<rect x="50" y="584" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
-<text x="130" y="601" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">71F → 79F</text>
-<text x="130" y="616" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">дата-бинарь (?)</text>
-<rect x="236" y="450" width="160" height="190" rx="10" fill="#2e8b57" fill-opacity="0.08" stroke="#2e8b57" stroke-width="2"/>
-<text x="316" y="472" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#2e8b57">B · 720–727 · +0x80</text>
-<line x1="316" y1="640" x2="316" y2="700" stroke="#2e8b57" stroke-width="3"/>
-<rect x="246" y="484" width="140" height="42" rx="6" fill="#ffffff" stroke="#2e8b57" stroke-width="1.5"/>
-<text x="316" y="501" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">720 → 7A0</text>
-<text x="316" y="516" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">IBCM — кузов</text>
-<rect x="246" y="534" width="140" height="42" rx="6" fill="#ffffff" stroke="#2e8b57" stroke-width="1.5"/>
-<text x="316" y="551" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">724 → 7A4</text>
-<text x="316" y="566" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">PLGM — багажник</text>
-<rect x="246" y="584" width="140" height="42" rx="6" fill="#ffffff" stroke="#2e8b57" stroke-width="1.5"/>
-<text x="316" y="601" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">727 → 7A7</text>
-<text x="316" y="616" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">SRSECU — SRS</text>
-<rect x="412" y="450" width="170" height="190" rx="10" fill="#c07830" fill-opacity="0.08" stroke="#c07830" stroke-width="2"/>
-<text x="497" y="472" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#c07830">C · 72B–734 · +0x80</text>
-<line x1="497" y1="640" x2="497" y2="700" stroke="#c07830" stroke-width="3"/>
-<rect x="422" y="484" width="150" height="42" rx="6" fill="#ffffff" stroke="#c07830" stroke-width="1.5"/>
-<text x="497" y="501" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">72B → 7AB</text>
-<text x="497" y="516" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">ГУ · IDC 2603</text>
-<rect x="422" y="534" width="150" height="42" rx="6" fill="#ffffff" stroke="#c07830" stroke-width="1.5"/>
-<text x="497" y="551" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">72D → 7AD</text>
-<text x="497" y="566" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">V1.30 (?)</text>
-<rect x="422" y="584" width="150" height="42" rx="6" fill="#ffffff" stroke="#c07830" stroke-width="1.5"/>
-<text x="497" y="601" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">734 → 7B4</text>
-<text x="497" y="616" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">370 (?)</text>
-<rect x="598" y="350" width="180" height="290" rx="10" fill="#b03a3a" fill-opacity="0.08" stroke="#b03a3a" stroke-width="2"/>
-<text x="688" y="372" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#b03a3a">D · 73E–74F · +0x80</text>
-<line x1="688" y1="640" x2="688" y2="700" stroke="#b03a3a" stroke-width="3"/>
-<rect x="608" y="384" width="160" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
-<text x="688" y="401" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">73E → 7BE</text>
-<text x="688" y="416" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">радар зад. L (?)</text>
-<rect x="608" y="434" width="160" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
-<text x="688" y="451" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">73F → 7BF</text>
-<text x="688" y="466" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">радар зад. R (?)</text>
-<rect x="608" y="484" width="160" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
-<text x="688" y="501" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">74A → 7CA</text>
-<text x="688" y="516" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">радар передний (?)</text>
-<rect x="608" y="534" width="160" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
-<text x="688" y="551" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">748 → 7C8</text>
-<text x="688" y="566" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">INVISPOWER (?)</text>
-<rect x="608" y="584" width="160" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
-<text x="688" y="601" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">74F → 7CF</text>
-<text x="688" y="616" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">GW — шлюз</text>
-<rect x="794" y="500" width="160" height="140" rx="10" fill="#7a4ea3" fill-opacity="0.08" stroke="#7a4ea3" stroke-width="2"/>
-<text x="874" y="522" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#7a4ea3">E · 760/765 · +8</text>
-<line x1="874" y1="640" x2="874" y2="700" stroke="#7a4ea3" stroke-width="3"/>
-<rect x="804" y="534" width="140" height="42" rx="6" fill="#ffffff" stroke="#7a4ea3" stroke-width="1.5"/>
-<text x="874" y="551" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">760 → 768</text>
-<text x="874" y="566" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">A29-EOP009 (+7DF)</text>
-<rect x="804" y="584" width="140" height="42" rx="6" fill="#ffffff" stroke="#7a4ea3" stroke-width="1.5"/>
-<text x="874" y="601" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">765 → 76D</text>
-<text x="874" y="616" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">AY5-I-MFS</text>
-<rect x="970" y="400" width="160" height="240" rx="10" fill="#1f7a8c" fill-opacity="0.08" stroke="#1f7a8c" stroke-width="2"/>
-<text x="1050" y="422" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#1f7a8c">F · 7E2–7E6 · +8</text>
-<line x1="1050" y1="640" x2="1050" y2="700" stroke="#1f7a8c" stroke-width="3"/>
-<rect x="980" y="434" width="140" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
-<text x="1050" y="451" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E2 → 7EA</text>
-<text x="1050" y="466" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">BCU — BMS</text>
-<rect x="980" y="484" width="140" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
-<text x="1050" y="501" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E3 → 7EB</text>
-<text x="1050" y="516" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">VCU-UAES</text>
-<rect x="980" y="534" width="140" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
-<text x="1050" y="551" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E4 → 7EC</text>
-<text x="1050" y="566" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">DCU — HV Drive</text>
-<rect x="980" y="584" width="140" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
-<text x="1050" y="601" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E6 → 7EE</text>
-<text x="1050" y="616" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">EVT / IPS</text>
-<rect x="1146" y="550" width="110" height="90" rx="10" fill="#666666" fill-opacity="0.08" stroke="#666666" stroke-width="2"/>
-<text x="1201" y="572" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#666666">G · 7F1 · +8</text>
-<line x1="1201" y1="640" x2="1201" y2="700" stroke="#666666" stroke-width="3"/>
-<rect x="1156" y="584" width="90" height="42" rx="6" fill="#ffffff" stroke="#666666" stroke-width="1.5"/>
-<text x="1201" y="601" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7F1 → 7F9</text>
-<text x="1201" y="616" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#444">ЗАГАДКА №2</text>
-<line x1="30" y1="700" x2="1270" y2="700" stroke="#222" stroke-width="8" stroke-linecap="round"/>
-<text x="650" y="730" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">HS-CAN 500k — сегмент диагностики (OBD)</text>
-<text x="650" y="765" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#777">* 795 отвечает также на запросы 7E0, 7E1, 7E5 · блок 760 отвечает и на функциональный 7DF · см. TOPOLOGY.md</text>
+<text x="645" y="68" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#555">перепись 500–7FF · 28 физических блоков · уточнено F-сканом 11.12.2026 · ✓ = подтверждено поиском, (?) = гипотеза</text>
+<rect x="30" y="110" width="180" height="486" rx="10" fill="#3b6ea5" fill-opacity="0.08" stroke="#3b6ea5" stroke-width="2"/>
+<text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#3b6ea5">A · 705–71F · +0x80</text>
+<line x1="120" y1="596" x2="120" y2="700" stroke="#3b6ea5" stroke-width="3"/>
+<rect x="40" y="144" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="161" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">705 → 785</text>
+<text x="120" y="176" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">OE_157_241022 (?)</text>
+<rect x="40" y="194" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="211" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">70E → 78E</text>
+<text x="120" y="226" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">R6.352_E06 (?)</text>
+<rect x="40" y="244" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="261" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">710 → 790</text>
+<text x="120" y="276" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">IPB — тормоз (?)</text>
+<rect x="40" y="294" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="311" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">711 → 791</text>
+<text x="120" y="326" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">EPB Bethel ✓</text>
+<rect x="40" y="344" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="361" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">714 → 794</text>
+<text x="120" y="376" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">CEPS · Nexteer ✓</text>
+<rect x="40" y="394" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="411" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">715 → 795</text>
+<text x="120" y="426" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">ЗАГАДКА №1 *</text>
+<rect x="40" y="444" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="461" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">718 → 798</text>
+<text x="120" y="476" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">V3.1.0 (?)</text>
+<rect x="40" y="494" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="511" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">719 → 799</text>
+<text x="120" y="526" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">V3.1.0 (?)</text>
+<rect x="40" y="544" width="160" height="42" rx="6" fill="#ffffff" stroke="#3b6ea5" stroke-width="1.5"/>
+<text x="120" y="561" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">71F → 79F</text>
+<text x="120" y="576" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">дата-бинарь (?)</text>
+<rect x="230" y="430" width="150" height="86" rx="10" fill="#8a6d3b" fill-opacity="0.08" stroke="#8a6d3b" stroke-width="2"/>
+<text x="305" y="452" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#8a6d3b">H · 635 · +0x80</text>
+<line x1="305" y1="516" x2="305" y2="700" stroke="#8a6d3b" stroke-width="3"/>
+<rect x="240" y="464" width="130" height="42" rx="6" fill="#ffffff" stroke="#8a6d3b" stroke-width="1.5"/>
+<text x="305" y="481" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">635 → 6B5</text>
+<text x="305" y="496" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">EPB Bethel #2 ✓</text>
+<rect x="230" y="110" width="150" height="186" rx="10" fill="#2e8b57" fill-opacity="0.08" stroke="#2e8b57" stroke-width="2"/>
+<text x="305" y="132" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#2e8b57">B · 720–727 · +0x80</text>
+<line x1="305" y1="296" x2="305" y2="700" stroke="#2e8b57" stroke-width="3"/>
+<rect x="240" y="144" width="130" height="42" rx="6" fill="#ffffff" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="305" y="161" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">720 → 7A0</text>
+<text x="305" y="176" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">IBCM — кузов</text>
+<rect x="240" y="194" width="130" height="42" rx="6" fill="#ffffff" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="305" y="211" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">724 → 7A4</text>
+<text x="305" y="226" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">PLGM — багажник</text>
+<rect x="240" y="244" width="130" height="42" rx="6" fill="#ffffff" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="305" y="261" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">727 → 7A7</text>
+<text x="305" y="276" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">SRSECU — SRS</text>
+<rect x="400" y="110" width="170" height="186" rx="10" fill="#c07830" fill-opacity="0.08" stroke="#c07830" stroke-width="2"/>
+<text x="485" y="132" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#c07830">C · 72B–734 · +0x80</text>
+<line x1="485" y1="296" x2="485" y2="700" stroke="#c07830" stroke-width="3"/>
+<rect x="410" y="144" width="150" height="42" rx="6" fill="#ffffff" stroke="#c07830" stroke-width="1.5"/>
+<text x="485" y="161" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">72B → 7AB</text>
+<text x="485" y="176" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">ГУ · IDC 2603</text>
+<rect x="410" y="194" width="150" height="42" rx="6" fill="#ffffff" stroke="#c07830" stroke-width="1.5"/>
+<text x="485" y="211" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">72D → 7AD</text>
+<text x="485" y="226" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">T51 · GAEI (?)</text>
+<rect x="410" y="244" width="150" height="42" rx="6" fill="#ffffff" stroke="#c07830" stroke-width="1.5"/>
+<text x="485" y="261" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">734 → 7B4</text>
+<text x="485" y="276" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">«370» (?)</text>
+<rect x="590" y="110" width="195" height="286" rx="10" fill="#b03a3a" fill-opacity="0.08" stroke="#b03a3a" stroke-width="2"/>
+<text x="687" y="132" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#b03a3a">D · 73E–74F · +0x80</text>
+<line x1="687" y1="396" x2="687" y2="700" stroke="#b03a3a" stroke-width="3"/>
+<rect x="600" y="144" width="175" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
+<text x="687" y="161" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">73E → 7BE</text>
+<text x="687" y="176" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">радар ПЕРЕДНИЙ ✓</text>
+<rect x="600" y="194" width="175" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
+<text x="687" y="211" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">73F → 7BF</text>
+<text x="687" y="226" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">радар ЗАДНИЙ ✓</text>
+<rect x="600" y="244" width="175" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
+<text x="687" y="261" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">74A → 7CA</text>
+<text x="687" y="276" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">радар ЗАДНИЙ ✓</text>
+<rect x="600" y="294" width="175" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
+<text x="687" y="311" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">748 → 7C8</text>
+<text x="687" y="326" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">InvisPower зарядка ✓</text>
+<rect x="600" y="344" width="175" height="42" rx="6" fill="#ffffff" stroke="#b03a3a" stroke-width="1.5"/>
+<text x="687" y="361" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">74F → 7CF</text>
+<text x="687" y="376" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">шлюз GW</text>
+<rect x="805" y="110" width="165" height="136" rx="10" fill="#7a4ea3" fill-opacity="0.08" stroke="#7a4ea3" stroke-width="2"/>
+<text x="887" y="132" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#7a4ea3">E · 760/765 · +8</text>
+<line x1="887" y1="246" x2="887" y2="700" stroke="#7a4ea3" stroke-width="3"/>
+<rect x="815" y="144" width="145" height="42" rx="6" fill="#ffffff" stroke="#7a4ea3" stroke-width="1.5"/>
+<text x="887" y="161" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">760 → 768</text>
+<text x="887" y="176" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">EOP маслонасос ? ·7DF</text>
+<rect x="815" y="194" width="145" height="42" rx="6" fill="#ffffff" stroke="#7a4ea3" stroke-width="1.5"/>
+<text x="887" y="211" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">765 → 76D</text>
+<text x="887" y="226" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">MFS подрулевой</text>
+<rect x="990" y="110" width="175" height="236" rx="10" fill="#1f7a8c" fill-opacity="0.08" stroke="#1f7a8c" stroke-width="2"/>
+<text x="1077" y="132" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#1f7a8c">F · 7E2–7E6 · +8</text>
+<line x1="1077" y1="346" x2="1077" y2="700" stroke="#1f7a8c" stroke-width="3"/>
+<rect x="1000" y="144" width="155" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
+<text x="1077" y="161" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E2 → 7EA</text>
+<text x="1077" y="176" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">BCU · GPULSE ✓</text>
+<rect x="1000" y="194" width="155" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
+<text x="1077" y="211" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E3 → 7EB</text>
+<text x="1077" y="226" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">VCU · UAES ✓</text>
+<rect x="1000" y="244" width="155" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
+<text x="1077" y="261" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E4 → 7EC</text>
+<text x="1077" y="276" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">DCU — привод</text>
+<rect x="1000" y="294" width="155" height="42" rx="6" fill="#ffffff" stroke="#1f7a8c" stroke-width="1.5"/>
+<text x="1077" y="311" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7E6 → 7EE</text>
+<text x="1077" y="326" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">EVT · CCU</text>
+<rect x="1185" y="110" width="95" height="86" rx="10" fill="#666666" fill-opacity="0.08" stroke="#666666" stroke-width="2"/>
+<text x="1232" y="132" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="bold" fill="#666666">G · 7F1 · +8</text>
+<line x1="1232" y1="196" x2="1232" y2="700" stroke="#666666" stroke-width="3"/>
+<rect x="1195" y="144" width="75" height="42" rx="6" fill="#ffffff" stroke="#666666" stroke-width="1.5"/>
+<text x="1232" y="161" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">7F1 → 7F9</text>
+<text x="1232" y="176" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#444">ЗАГАДКА №2</text>
+<line x1="20" y1="700" x2="1270" y2="700" stroke="#222" stroke-width="8" stroke-linecap="round"/>
+<text x="645" y="730" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">HS-CAN 500k — сегмент диагностики (OBD)</text>
+<text x="645" y="758" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#777">* 795 отвечает также на запросы 7E0, 7E1, 7E5 · 760 отвечает и на функциональный 7DF · 635 и 711 — два EPB-калипера (левый/правый), не алиас · см. TOPOLOGY.md и DID_FSCAN.md</text>
 </svg>
