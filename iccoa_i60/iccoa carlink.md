@@ -203,6 +203,16 @@ AionSonda README заявляет работу на i60, но одновреме
 
 Если будет использоваться чужой исходный код, нужно учитывать GPL-3.0-or-later/AGPL-3.0 и не копировать proprietary или signing материалы.
 
+## Детальная история и минимальный вес
+
+Полный разбор каждого project от upstream до состояния на 2027-01-02 — в [history/README.md](history/README.md). Отдельно описаны:
+
+- [минимальный phone client и вес APK](minimal-phone-app.md): какие modules оставить, какие dependencies исключить и почему финальные research APK весят больше;
+- [Dashboard AionLink Open X](dashboard.md): rail, maps, mini-apps, embedded shell и Samsung DeX;
+- [история и ошибки](development-lessons.md): ключевые коммиты и неправильные направления.
+
+Для минимального single APK с Android Auto лучший architectural starting point — stripped AionSonda `sonda` с internal bridge. Для абсолютного минимума без Android Auto — stripped AionLink Mirror-only client. Dashboard не следует включать в base version.
+
 ## Связанные документы
 
 - [Протокол и порты](protocol-notes.md)

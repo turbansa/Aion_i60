@@ -27,6 +27,14 @@
 - https://github.com/andreknieriem/open-headunit
 - https://github.com/mikereidis/headunit
 
+## Коммиты, использованные как cutoff
+
+- [AionLink Open X Build 237, 2027-01-02](https://github.com/bunthoeurndim/aionlink-open-x/commit/8caa10bc31a127a293706e06d95c66c990c16298)
+- [OpenHeadunit Lite final fork commit, 2026-11-18](https://github.com/bunthoeurndim/open-headunit/commit/721f0cbdfd7191444e7bcc625439a75883956a2b)
+- [AionSonda final commit, 2026-12-14](https://github.com/codepdbh/aionsonda/commit/5571431c12acc6458edab5ac4421ee84c5706b5d)
+- [Upstream AionLink Open final commit, 2026-11-23](https://github.com/codepdbh/aionlink-open/commit/0c999df253dad40d13691f2708908e1d79269dc2)
+- [Upstream Open Headunit commit на 2027-01-01](https://github.com/andreknieriem/open-headunit/commit/af8089ba58c176ab46f48a2b3da753cd9a1a8019)
+
 ## Релизы в исследованном снапшоте
 
 Эти версии были видны в метаданных и тегах загруженного снапшота; перед установкой нужно проверить актуальный Releases page, потому что README может описывать более новый коммит, чем опубликованный релиз.
