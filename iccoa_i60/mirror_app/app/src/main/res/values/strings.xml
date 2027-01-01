@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ICCOA Mirror</string>
+    <string name="touch_service_label">ICCOA Mirror: vehicle touch</string>
+    <string name="touch_service_description">Replays touches from the vehicle during a Mirror session you started. It does not read screen content and does not use ADB or root.</string>
+</resources>
